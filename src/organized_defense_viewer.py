@@ -22,17 +22,13 @@ def formation_label(value):
     return "-".join(digits)
 
 
-def defense_moments(events, attacking_team_id, formation=None, match_status="All", organized=True):
-    """Select labeled player-possession windows against the defending team."""
-    labels = events["defensive_structure"].map(formation_label)
-    flag = events["organised_defense"].astype(str).str.lower()
-    organised = flag.isin(["true", "1", "1.0"] if organized else ["false", "0", "0.0"])
-    if not organized:
-        labels = labels.fillna("Unlabeled")
-    mask = (organised & labels.notna() & events["team_id"].eq(attacking_team_id)
+def passing_moments(events, attacking_team_id, match_status="All"):
+    """Opponent passes with an explicit organized or not-organized classification."""
+    mask = (events["team_id"].eq(attacking_team_id)
             & events["event_type"].eq("player_possession")
-            & events["frame_start"].notna() & events["frame_end"].notna()
-            & events["frame_end"].ge(events["frame_start"]))
+            & events["end_type"].eq("pass")
+            & events["organised_defense"].astype(str).str.lower().isin(
+                ["true", "1", "1.0", "false", "0", "0.0"]))
     # Possession event scores are from the attacking team's perspective.
     if match_status != "All":
         attacking_score = pd.to_numeric(events["team_score"], errors="coerce")
@@ -43,6 +39,30 @@ def defense_moments(events, attacking_team_id, formation=None, match_status="All
             "Trailing": defending_score.lt(attacking_score),
         }
         mask &= status_masks[match_status]
+    return events.loc[mask].copy()
+
+
+def passing_summary(events):
+    """Count each passing possession once, independent of structure filtering."""
+    distinct = events.drop_duplicates(["period", "frame_start", "frame_end"])
+    flags = distinct["organised_defense"].astype(str).str.lower()
+    organized = int(flags.isin(["true", "1", "1.0"]).sum())
+    unorganized = int(flags.isin(["false", "0", "0.0"]).sum())
+    return {"total": organized + unorganized, "organized": organized,
+            "unorganized": unorganized}
+
+
+def defense_moments(events, attacking_team_id, formation=None, match_status="All", organized=True):
+    """Select passing-possession windows against the defending team."""
+    events = passing_moments(events, attacking_team_id, match_status)
+    labels = events["defensive_structure"].map(formation_label)
+    flag = events["organised_defense"].astype(str).str.lower()
+    organised = flag.isin(["true", "1", "1.0"] if organized else ["false", "0", "0.0"])
+    if not organized:
+        labels = labels.fillna("Unlabeled")
+    mask = (organised & labels.notna()
+            & events["frame_start"].notna() & events["frame_end"].notna()
+            & events["frame_end"].ge(events["frame_start"]))
     if formation:
         mask &= labels.eq(formation)
     selected = events.loc[mask].copy()
@@ -88,13 +108,13 @@ def formation_chart(counts, selected, on_select, match_status="All"):
     total = int(counts.sum())
     rows = [widgets.HTML(
         "<h4 style='margin:0'>Defensive Structure Frequency</h4>"
-        f"<p style='margin:5px 0'>{escape(match_status)} match status | {total} player-possession windows</p>"
+        f"<p style='margin:5px 0'>{escape(match_status)} match status | {total} labeled organized passing moments</p>"
         "<p style='color:#596574;margin:5px 0'>Click a bar to explore that defensive structure.</p>"
     )]
     maximum = max(1, int(counts.max())) if len(counts) else 1
     for name, count in counts.items():
         bar = widgets.Button(
-            description="", tooltip=f"Show {name}: {count} possession windows",
+            description="", tooltip=f"Show {name}: {count} passing moments",
             layout=widgets.Layout(width=f"{max(5, round(190 * count / maximum))}px", height="22px", min_width="5px"),
             style=widgets.ButtonStyle(button_color="#2563eb" if name == selected else "#a8b8ce"),
         )
@@ -107,8 +127,25 @@ def formation_chart(counts, selected, on_select, match_status="All"):
             widgets.Box([bar], layout=widgets.Layout(width="195px", align_items="center")),
             widgets.HTML(f"{count} ({count / total:.0%})", layout=widgets.Layout(width="85px")),
         ], layout=widgets.Layout(align_items="center", gap="6px")))
-    rows.append(widgets.HTML("<small>Bar length = player-possession windows. Blue = selected filter.</small>"))
+    rows.append(widgets.HTML("<small>Percentages = share of labeled organized passing moments. Blue = selected filter.</small>"))
     return widgets.VBox(rows, layout=widgets.Layout(width="380px", flex="0 0 380px", gap="5px"))
+
+
+GAP_WINDOW_KEYS = ['period', 'frame_start', 'frame_end', 'formation']
+
+
+def filter_windows_by_gap(events, gaps, metric, comparison, threshold, min_coverage=0.):
+    """Filter event rows by complete window keys; callers select match/team/pair."""
+    if metric not in ('mean_gap_m', 'max_gap_m'):
+        raise ValueError('Unsupported gap metric')
+    measured = gaps.loc[gaps[metric].notna() & gaps.frame_coverage.ge(min_coverage)]
+    operators = {'>': measured[metric].gt, '>=': measured[metric].ge,
+                 '<': measured[metric].lt, '<=': measured[metric].le}
+    if comparison not in operators:
+        raise ValueError('Unsupported gap comparison')
+    passing = measured.loc[operators[comparison](threshold)].rename(columns={'defensive_structure': 'formation'})
+    keys = pd.MultiIndex.from_frame(passing[GAP_WINDOW_KEYS].drop_duplicates())
+    return events.loc[pd.MultiIndex.from_frame(events[GAP_WINDOW_KEYS]).isin(keys)].copy()
 
 
 def organized_defense_explorer(match_data, data_dir="data"):
@@ -133,8 +170,77 @@ def organized_defense_explorer(match_data, data_dir="data"):
     previous = widgets.Button(description="Previous")
     next_button = widgets.Button(description="Next")
     ordering = widgets.HTML("<small>Order: attacking threat increase (possession + pass EPV for delta), highest first; missing values last.</small>")
-    output = widgets.Output()
+    summary = widgets.HTML()
+    structure_panel = widgets.VBox()
+    output = widgets.Output(layout=widgets.Layout(width="310px", flex="0 0 310px"))
+    gap_pair = widgets.Dropdown(options=['Red line 1 → 2'], description='Line pair:',
+                                layout=widgets.Layout(width='270px'))
+    gap_metric = widgets.Dropdown(options=[('Window mean', 'mean_gap_m'), ('Window maximum', 'max_gap_m')],
+                                  description='Gap metric:', layout=widgets.Layout(width='280px'))
+    gap_enabled = widgets.Checkbox(value=False, description='Filter moments by gap', indent=False)
+    gap_operator = widgets.Dropdown(options=['>', '>=', '<', '<='], value='>', description='Gap:',
+                                    layout=widgets.Layout(width='135px'))
+    gap_threshold = widgets.BoundedFloatText(value=14., min=0., max=200., step=.5, description='Metres:',
+                                            layout=widgets.Layout(width='190px'))
+    gap_coverage = widgets.FloatSlider(value=0., min=0., max=1., step=.1, description='Min coverage:',
+                                       style={'description_width': 'initial'}, continuous_update=False)
+    gap_summary = widgets.HTML()
+    from src.gap_strip import GapStrip
+    gap_plot = GapStrip(layout=widgets.Layout(width='100%'))
+    gap_panel = widgets.VBox([
+        widgets.HTML("<h4 style='margin:8px 0'>Defending-team gap distribution</h4>"
+                     "<small>Selected defending team, match, and structure; each dot is one window. "
+                     "Lines are numbered from own goal, including single-player groups.</small>"),
+        widgets.HBox([gap_pair, gap_metric]), gap_coverage, gap_plot,
+        widgets.HBox([gap_enabled, gap_operator, gap_threshold]), gap_summary,
+    ], layout=widgets.Layout(width='740px', max_width='100%'))
+    gap_cache = {}
     state = {"busy": False, "formation": None}
+
+    def gap_distribution_pool():
+        meta = state['meta']
+        opponent_id = next(meta[side]['id'] for side in ('home_team', 'away_team')
+                           if meta[side]['name'] != team.value)
+        windows = defense_moments(match_data[match.value]['events'], opponent_id,
+                                  state['formation'], match_status.value)
+        keys = pd.MultiIndex.from_frame(windows[GAP_WINDOW_KEYS].drop_duplicates())
+        gaps = gap_cache[match.value]
+        selected = gaps.loc[gaps.defending_team.eq(team.value) & gaps.line_pair.eq(gap_pair.value)
+                            & gaps.frame_coverage.ge(gap_coverage.value)
+                            & gaps[gap_metric.value].notna()]
+        identities = selected.rename(columns={'defensive_structure': 'formation'})
+        return selected.loc[pd.MultiIndex.from_frame(identities[GAP_WINDOW_KEYS]).isin(keys)].copy()
+
+    def draw_gap_distribution(pool):
+        gap_plot.title = f'{team.value} · {state["formation"] or "All structures"} · {gap_pair.value}'
+        gap_plot.axis_label = ('Mean' if gap_metric.value == 'mean_gap_m' else 'Maximum') + ' gap in window (m)'
+        gap_plot.disabled = organized.value is not True or pool.empty
+        gap_plot.message = ('Line gaps apply only to organized defense.' if organized.value is not True else
+                            'No measured gaps for this structure, line pair, status, and coverage.')
+        gap_plot.threshold = dict(enabled=gap_enabled.value, operator=gap_operator.value, value=gap_threshold.value)
+        gap_plot.points = [dict(
+            value=float(getattr(row, gap_metric.value)),
+            key=f'{match.value}:{team.value}:{row.period}:{row.frame_start}:{row.frame_end}:{row.defensive_structure}',
+            label=f'Period {int(row.period)}, frames {int(row.frame_start)}–{int(row.frame_end)} · {row.defensive_structure}',
+        ) for row in pool.itertuples()]
+
+    def select_gap_range(change):
+        if state['busy']:
+            return
+        # A plot selection replaces the manual threshold rule.
+        state['busy'] = True
+        gap_enabled.value = False
+        state['busy'] = False
+        filter_moments()
+
+    def change_gap_filter(change):
+        if state['busy']:
+            return
+        state['busy'] = True
+        if change['owner'] in (gap_pair, gap_metric, gap_coverage) or gap_enabled.value:
+            gap_plot.selection = []
+        state['busy'] = False
+        filter_moments()
 
     def render(*_):
         if state["busy"]:
@@ -169,12 +275,8 @@ def organized_defense_explorer(match_data, data_dir="data"):
                                            ball=tables["ball"], events=tables["events"], phases=tables.get("phases"),
                                            window_duration=float(selected.frame_end - selected.frame_start) / 10,
                                            window_epv=window_epv_for(related), organized=organized.value))
-                display(widgets.HBox(
-                    [pitch_output, formation_chart(state["formation_counts"], state["formation"], choose_formation, match_status.value)
-                     if organized.value else widgets.HTML(
-                         f"<b>Unorganized defense</b><p>{len(moments)} possession windows match this selection.</p>")],
-                    layout=widgets.Layout(align_items="flex-start", gap="20px", overflow="auto"),
-                ))
+                display(pitch_output)
+
 
     def select_moment(*_):
         if state["busy"]:
@@ -189,7 +291,14 @@ def organized_defense_explorer(match_data, data_dir="data"):
     def choose_formation(formation):
         if state["busy"]:
             return
+        state['busy'] = True
+        gap_plot.selection = []
+        state['busy'] = False
         state["formation"] = formation
+        if organized.value is not True:
+            state["busy"] = True
+            organized.value = True
+            state["busy"] = False
         filter_moments()
 
     def filter_moments(*_):
@@ -200,6 +309,39 @@ def organized_defense_explorer(match_data, data_dir="data"):
         opponent_id = next(meta[side]["id"] for side in ("home_team", "away_team")
                            if meta[side]["name"] != team.value)
         events = defense_moments(match_data[match.value]["events"], opponent_id, state["formation"], match_status.value, organized=organized.value)
+        structure_panel.children = (formation_chart(
+            state["formation_counts"], state["formation"] if organized.value is True else None,
+            choose_formation, match_status.value),)
+        gap_pair.disabled = organized.value is not True
+        gap_metric.disabled = organized.value is not True
+        gap_enabled.disabled = organized.value is not True
+        gap_coverage.disabled = organized.value is not True
+        gap_operator.disabled = gap_threshold.disabled = organized.value is not True or not gap_enabled.value
+        base_count = len(events.drop_duplicates(GAP_WINDOW_KEYS))
+        if organized.value is True:
+            pool = gap_distribution_pool()
+            measured = pool.loc[pool.defending_team.eq(team.value)]
+            if gap_plot.selection:
+                low, high = gap_plot.selection
+                events = filter_windows_by_gap(events, measured, gap_metric.value, '>=', low, gap_coverage.value)
+                events = filter_windows_by_gap(events, measured, gap_metric.value, '<=', high, gap_coverage.value)
+            elif gap_enabled.value:
+                events = filter_windows_by_gap(events, measured, gap_metric.value, gap_operator.value,
+                                               gap_threshold.value, gap_coverage.value)
+            selected_count = len(events.drop_duplicates(GAP_WINDOW_KEYS))
+            rule = (f"{escape(gap_metric.label)} {escape(gap_operator.value)} {gap_threshold.value:g} m"
+                    if gap_enabled.value else 'Gap filter off')
+            if gap_plot.selection:
+                rule = f'Selected range: {gap_plot.selection[0]:.2f}–{gap_plot.selection[1]:.2f} m (inclusive)'
+            gap_summary.value = (
+                f"<b>{selected_count} / {base_count} selected-team windows available</b> · {rule}<br>"
+                f"<small>{len(measured)} windows have measured gaps meeting the coverage threshold. "
+                "The strip shows all measured windows before the gap filter; selected dots are blue. "
+                "The gap filter excludes windows without a valid measurement.</small>")
+        else:
+            pool = gap_cache[match.value].iloc[:0]
+            gap_summary.value = '<small>Gap filtering is inactive for unorganized windows.</small>'
+        draw_gap_distribution(pool)
         state["events"] = events
         state["moments"] = ranked_epv_windows(events)
         moment.value = 0
@@ -212,6 +354,7 @@ def organized_defense_explorer(match_data, data_dir="data"):
         if state["busy"]:
             return
         state["busy"] = True
+        gap_plot.selection = []
         meta = state["meta"]
         selected_side = next(side for side in ("home_team", "away_team") if meta[side]["name"] == team.value)
         kit = meta[f"{selected_side}_kit"]
@@ -227,10 +370,23 @@ def organized_defense_explorer(match_data, data_dir="data"):
         previous_status = match_status.value
         match_status.options = available
         match_status.value = previous_status if previous_status in available else "All"
-        events = defense_moments(match_data[match.value]["events"], opponent_id, match_status=match_status.value, organized=organized.value)
+        all_passes = passing_moments(match_data[match.value]["events"], opponent_id, match_status.value)
+        totals = passing_summary(all_passes)
+        organized_pct = (f"{100 * totals['organized'] / totals['total']:.1f}%"
+                         if totals["total"] else "N/A")
+        summary.value = (
+            "<h4 style='margin:8px 0'>Opponent passing moments</h4>"
+            f"<p><b>Total: {totals['total']}</b> &nbsp; | &nbsp; "
+            f"Not organized: <b>{totals['unorganized']}</b> &nbsp; | &nbsp; "
+            f"Organized: <b>{totals['organized']}</b> &nbsp; | &nbsp; "
+            f"Organized defense percentage: <b>{organized_pct}</b></p>"
+            "<small>One moment per possession ending in a pass, against the selected defending team. "
+            "Organized defense percentage = organized / total × 100. Totals follow the match-status filter. Moments with a missing defense flag are excluded.</small>"
+        )
+        events = defense_moments(match_data[match.value]["events"], opponent_id, match_status=match_status.value)
         state["formation_counts"] = formation_counts(events)
         counts = state["formation_counts"]
-        state["formation"] = counts.index[0] if organized.value and not counts.empty else None
+        state["formation"] = counts.index[0] if organized.value is True and not counts.empty else None
         state["busy"] = False
         filter_moments()
 
@@ -238,6 +394,14 @@ def organized_defense_explorer(match_data, data_dir="data"):
         state["busy"] = True
         state["meta"] = json.loads((Path(data_dir) / f"{match.value}_meta.json").read_text())
         meta = state["meta"]
+        if match.value not in gap_cache:
+            # Lazy import avoids the shared window-selection module's circular dependency.
+            from src.defensive_line_distances import match_line_distances
+            gap_cache[match.value], _ = match_line_distances(match.value, match_data[match.value], meta)
+        pairs = sorted(gap_cache[match.value].line_pair.unique())
+        old_pair = gap_pair.value
+        gap_pair.options = pairs or ['Red line 1 → 2']
+        gap_pair.value = old_pair if old_pair in gap_pair.options else gap_pair.options[0]
         if "ball" not in match_data[match.value]:
             print("Parsing ball tracking from the cached raw file...")
             ball_parser = data_parser.SkillCorner(data_dir=data_dir)
@@ -256,8 +420,14 @@ def organized_defense_explorer(match_data, data_dir="data"):
     team.observe(change_team, names="value")
     match_status.observe(change_team, names="value")
     organized.observe(change_team, names="value")
+    for control in [gap_pair, gap_metric, gap_enabled, gap_operator, gap_threshold, gap_coverage]:
+        control.observe(change_gap_filter, names="value")
+    gap_plot.observe(select_gap_range, names='selection')
     moment.observe(select_moment, names="value")
     previous.on_click(lambda _: setattr(moment, "value", max(0, moment.value - 1)))
     next_button.on_click(lambda _: setattr(moment, "value", min(moment.max, moment.value + 1)))
     change_match()
-    return widgets.VBox([match, team_colors, team, organized, match_status, widgets.HBox([previous, next_button]), moment, ordering, output])
+    return widgets.VBox([match, team_colors, team, match_status, summary, organized,
+                         widgets.HBox([previous, next_button]), moment, ordering,
+                         widgets.HBox([output, structure_panel], layout=widgets.Layout(
+                             align_items="flex-start", gap="20px", overflow="auto")), gap_panel])

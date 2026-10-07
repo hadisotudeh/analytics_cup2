@@ -10,6 +10,11 @@ numpy = "*"
 requests = "*"
 ipykernel = "*"
 ipywidgets = "*"
+scikit-learn = "*"
+matplotlib = "*"
+anywidget = "*"
+streamlit = "*"
+plotly = "*"
 
 [dev-packages]
 

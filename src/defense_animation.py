@@ -1,7 +1,9 @@
 """Self-contained browser playback for one parsed tracking interval."""
 import json
+import re
 from html import escape
 
+import numpy as np
 import pandas as pd
 from IPython.display import HTML
 
@@ -22,7 +24,37 @@ def window_epv_for(possessions):
             "total": possession + reception if possession is not None and reception is not None else None}
 
 
-def animation_html(tracking, lineup, metadata, defending_team, formation, ball=None, events=None, window_duration=None, window_epv=None, organized=True, phases=None):
+def average_defender_positions(tracking, lineup, defending_team):
+    """Mean available x/y per outfield defender over the supplied window."""
+    keepers = lineup.loc[lineup.skillcorner_position.eq("GK"), "player_id"]
+    rows = tracking.loc[tracking.team_name.eq(defending_team)
+                        & ~tracking.player_id.isin(keepers)]
+    return (rows.replace([np.inf, -np.inf], np.nan).dropna(subset=["x", "y"])
+            .drop_duplicates(["period", "frame", "player_id"])
+            .groupby("player_id")[["x", "y"]].mean())
+
+
+def defensive_line_groups(tracking, lineup, defending_team, formation):
+    """Partition mean depths from own goal forward using formation group sizes."""
+    label = re.sub(r"\.0$", "", str(formation).strip()).replace("-", "")
+    if not re.fullmatch(r"[1-9]{2,5}", label):
+        return []
+    sizes = [int(digit) for digit in label]
+    means = average_defender_positions(tracking, lineup, defending_team)
+    # Do not invent memberships if missing players or substitutions make the
+    # available roster incompatible with this window's formation.
+    if len(means) != sum(sizes):
+        return []
+    # Parsed team-oriented x increases away from the defending team's own goal.
+    players = means.sort_values("x", kind="stable").index.tolist()
+    groups, offset = [], 0
+    for size in sizes:
+        groups.append([int(player) for player in players[offset:offset + size]])
+        offset += size
+    return groups
+
+
+def animation_html(tracking, lineup, metadata, defending_team, formation, ball=None, events=None, window_duration=None, window_epv=None, organized=True, phases=None, raw_html=False, defensive_activity=None, window_bounds=None):
     numbers = lineup.set_index('player_id')['jersey_number'].to_dict()
     teams = {}
     for side in ('home_team', 'away_team'):
@@ -68,7 +100,7 @@ def animation_html(tracking, lineup, metadata, defending_team, formation, ball=N
     frames = []
     for frame, rows in tracking.sort_values('frame').groupby('frame'):
         players = []
-        for row in rows.dropna(subset=['x', 'y']).itertuples():
+        for row in rows.replace([np.inf, -np.inf], np.nan).dropna(subset=['x', 'y']).itertuples():
             sign = 1 if row.team_name == defending_team else -1
             number = numbers.get(row.player_id)
             players.append(dict(id=int(row.player_id), x=-row.y * sign, y=row.x * sign,
@@ -77,14 +109,30 @@ def animation_html(tracking, lineup, metadata, defending_team, formation, ball=N
         timestamp = rows.iloc[0].get('timestamp')
         frames.append(dict(frame=int(frame), period=int(rows.iloc[0]["period"]), players=players, ball=ball_lookup.get(int(frame)),
                            time=pd.Timestamp(timestamp).isoformat() if pd.notna(timestamp) else None))
-    payload = dict(frames=frames, teams=teams, formation=formation, events=event_records, phases=phase_records,
+    window_tracking = (tracking.loc[tracking.frame.between(*window_bounds)]
+                       if window_bounds is not None else tracking)
+    line_groups = defensive_line_groups(window_tracking, lineup, defending_team, formation) if organized is True else []
+    formation_title = f'{formation} · {defensive_activity.title()}' if defensive_activity else formation
+    opponent = next(name for name in teams if name != defending_team)
+    match_date = str(metadata.get('date_time') or '')[:10] or 'Date unavailable'
+    payload = dict(frames=frames, teams=teams, formation=formation_title, events=event_records, phases=phase_records,
+                   match_label=f'{match_date} · vs {opponent}',
+                   defensive_lines=line_groups, window_bounds=window_bounds,
                    window_duration=window_duration, window_epv=window_epv, organized=organized,
                    length=metadata['pitch_length'], width=metadata['pitch_width'])
     template = '''<!doctype html><html><head><style>
-    body{margin:0;display:flow-root;background:white;font:12px Arial,sans-serif;color:#17212b}
-    canvas{width:300px;height:470px;display:block}button{padding:5px 8px;border:1px solid #ccd2da;border-radius:5px;background:white}
-    </style></head><body><div id="phase" style="line-height:1.6;padding:5px 0;font-weight:bold"></div>
-    <canvas id="pitch" width="900" height="1410"></canvas>
+    html{overflow:hidden}
+    body{margin:0;display:flow-root;overflow:hidden;overflow-wrap:anywhere;background:white;font:12px Arial,sans-serif;color:#17212b}
+    canvas{width:100%;height:auto;display:block;margin:0;padding:0}button{padding:5px 8px;border:1px solid #ccd2da;border-radius:5px;background:white}
+    #exportstatus:empty{display:none}
+    </style></head><body>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+    <div id="phase" style="line-height:1.6;padding:2px 0;font-weight:bold"></div>
+    <div style="display:flex;justify-content:flex-end;align-items:center;gap:6px;margin-left:auto;flex-wrap:wrap">
+    <button id="exportmp4">Export MP4</button><button id="cancelExport" hidden>Cancel export</button>
+    </div></div>
+    <div id="exportstatus" role="status" style="padding:5px 0;text-align:right"></div>
+    <canvas id="pitch" width="1080" height="1692"></canvas>
     <div><button id="play">Play</button> <button id="restart">Restart</button>
     <span id="time"></span></div>
     <div style="margin:8px 0;line-height:1.8">
@@ -92,18 +140,40 @@ def animation_html(tracking, lineup, metadata, defending_team, formation, ball=N
     <label style="color:#2563eb"><input id="runs" type="checkbox" checked>Runs</label>
     <label style="color:#13805e"><input id="options" type="checkbox" checked>Options</label>
     <label style="color:#c03555"><input id="engagements" type="checkbox" checked>Engagements</label>
+    <label style="color:#dc2626"><input id="defenselines" type="checkbox" checked>Defensive lines</label>
+    <label style="color:#dc2626"><input id="linegaps" type="checkbox" checked>Line distances</label>
     </div>
+    <div id="linegapdetails" style="color:#a51d1d;line-height:1.6;margin:6px 0"></div>
     <div style="margin:8px 0;padding:10px;border:1px solid #dce2e9;border-radius:8px;background:#f8fafc">
     <div id="possession" style="color:#9a5a00;line-height:1.5;margin:5px 0"></div>
     <div id="linebreaks" style="color:#704190;line-height:1.5;margin:5px 0"></div>
-    <div id="actions" style="max-height:100px;overflow:auto;line-height:1.5;margin-top:6px"></div>
+    <div id="actions" style="line-height:1.5;margin-top:6px"></div>
     <div id="possessiondetails" style="line-height:1.5;margin:5px 0"></div>
     </div>
     <script>
-    const d=__DATA__,c=document.getElementById('pitch'),ctx=c.getContext('2d');ctx.scale(3,3);
+    const d=__DATA__,c=document.getElementById('pitch'),ctx=c.getContext('2d');ctx.scale(c.width/300,c.height/470);
     const play=document.getElementById('play');
     let index=0,running=false,last=null,elapsed=0;
-    const scale=Math.min(270/d.width,350/d.length),X=x=>150+x*scale,Y=y=>265-y*scale;
+    // Use the same fixed groups and pairwise complete frames as the gap explorer.
+    const redLines=d.defensive_lines.filter(group=>group.length>0);
+    function lineDepth(group,positions){
+      const members=group.map(id=>positions.get(id));
+      return members.every(p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y))
+        ?members.reduce((total,p)=>total+p.y,0)/members.length:null;
+    }
+    const gapPairs=redLines.slice(0,-1).map((back,i)=>{
+      const front=redLines[i+1],samples=[];
+      for(const frame of d.frames){
+        if(d.window_bounds&&(frame.frame<d.window_bounds[0]||frame.frame>d.window_bounds[1]))continue;
+        const positions=new Map(frame.players.map(p=>[p.id,p]));
+        const a=lineDepth(back,positions),b=lineDepth(front,positions);
+        if(a!==null&&b!==null)samples.push(Math.abs(b-a));
+      }
+      return {back,front,label:'L'+(i+1)+'–L'+(i+2),count:samples.length,
+        mean:samples.length?samples.reduce((a,b)=>a+b,0)/samples.length:null};
+    });
+
+    const scale=Math.min(284/d.width,374/d.length),X=x=>150+x*scale,Y=y=>270-y*scale;
     function line(x1,y1,x2,y2){ctx.beginPath();ctx.moveTo(X(x1),Y(y1));ctx.lineTo(X(x2),Y(y2));ctx.stroke()}
     function box(x,y,w,h){ctx.strokeRect(X(x),Y(y+h),w*scale,h*scale)}
     function circle(x,y,r){ctx.beginPath();ctx.arc(X(x),Y(y),r*scale,0,2*Math.PI);ctx.stroke()}
@@ -118,14 +188,17 @@ def animation_html(tracking, lineup, metadata, defending_team, formation, ball=N
     }
     function draw(){
       ctx.clearRect(0,0,300,470);ctx.fillStyle='white';ctx.fillRect(0,0,300,470);
-      ctx.fillStyle='#17212b';ctx.font='bold 14px Arial';ctx.textAlign='center';ctx.fillText(d.organized?d.formation:'Unorganized defense',150,17);
+      const inWindow=!d.window_bounds||(d.frames[index].frame>=d.window_bounds[0]&&d.frames[index].frame<=d.window_bounds[1]);
+      const contextLabel=d.window_bounds&&d.frames[index].frame<d.window_bounds[0]?'Before selected window':'After selected window';
+      ctx.fillStyle='#17212b';ctx.font='bold 14px Arial';ctx.textAlign='center';ctx.fillText(inWindow?(d.organized?d.formation:'Unorganized defense'):contextLabel,150,14);
+      ctx.font='10px Arial';ctx.fillText(d.match_label,150,28,284);
       const current=d.frames[index];
       let clock='Time unavailable';
       if(current.time){const parts=current.time.split('T')[1].split(':');const minutes=Number(parts[0])*60+Number(parts[1]);clock=String(minutes).padStart(2,'0')+':'+String(Math.floor(Number(parts[2]))).padStart(2,'0')}
-      ctx.fillStyle='#596574';ctx.font='11px Arial';ctx.fillText('Period '+current.period+' | Match time '+clock,150,33);
-      ctx.font='10px Arial';ctx.fillText('Window duration: '+(d.window_duration===null?duration():d.window_duration).toFixed(1)+' s',150,47);
+      ctx.fillStyle='#596574';ctx.font='11px Arial';ctx.fillText('Period '+current.period+' | Match time '+clock,150,41);
+      ctx.font='10px Arial';ctx.fillText('Window duration: '+(d.window_duration===null?duration():d.window_duration).toFixed(1)+' s',150,54);
       if(d.window_epv){
-        ctx.fillStyle='#17212b';ctx.font='bold 11px Arial';ctx.fillText('EPV Danger: '+formatEPV(d.window_epv.total),150,62);
+        ctx.fillStyle='#17212b';ctx.font='bold 11px Arial';ctx.fillText('EPV Danger: '+formatEPV(d.window_epv.total),150,67);
       }
       ctx.strokeStyle='#9aa3ad';ctx.lineWidth=.8;
       box(-d.width/2,-d.length/2,d.width,d.length);line(-d.width/2,0,d.width/2,0);circle(0,0,9.15);
@@ -137,13 +210,51 @@ def animation_html(tracking, lineup, metadata, defending_team, formation, ball=N
       }
       const f=d.frames[index];
       const positions=new Map(f.players.map(p=>[p.id,p]));
+      if(inWindow&&document.getElementById('defenselines').checked){
+        ctx.save();ctx.strokeStyle='#dc2626';ctx.lineWidth=2;ctx.setLineDash([]);
+        for(const group of d.defensive_lines){
+          const members=group.map(id=>positions.get(id));
+          if(!members.length||members.some(p=>!p))continue;
+          if(members.length===1){const p=members[0];line(p.x-3,p.y,p.x+3,p.y);continue;}
+          members.sort((a,b)=>a.x-b.x||a.id-b.id);
+          ctx.beginPath();members.forEach((p,i)=>{if(i===0)ctx.moveTo(X(p.x),Y(p.y));else ctx.lineTo(X(p.x),Y(p.y))});ctx.stroke();
+        }
+        ctx.restore();
+      }
+      const gapPanel=document.getElementById('linegapdetails');gapPanel.replaceChildren();
+      const showGaps=inWindow&&document.getElementById('linegaps').checked&&document.getElementById('defenselines').checked;
+      gapPanel.hidden=!showGaps;
+      if(showGaps){
+        const heading=document.createElement('strong');heading.textContent='Red-line gaps · metres';gapPanel.appendChild(heading);
+        if(!gapPairs.length){
+          const row=document.createElement('div');row.textContent='Need at least two inferred red lines.';gapPanel.appendChild(row);
+        }
+        gapPairs.forEach((pair,i)=>{
+          const a=lineDepth(pair.back,positions),b=lineDepth(pair.front,positions);
+          const gap=a===null||b===null?null:Math.abs(b-a);
+          const row=document.createElement('div');row.dataset.linePair=pair.label;
+          row.textContent=pair.label+' · now: '+(gap===null?'Unavailable':gap.toFixed(1)+' m')
+            +' · window mean: '+(pair.mean===null?'Unavailable':pair.mean.toFixed(1)+' m')
+            +' ('+pair.count+' valid frames)';gapPanel.appendChild(row);
+          if(gap!==null){
+            ctx.save();ctx.strokeStyle='#dc2626';ctx.lineWidth=1.2;
+            const x=d.width/2-3-i*3;
+            line(x,a,x,b);line(x-1,a,x+1,a);line(x-1,b,x+1,b);
+            const text=pair.label+' '+gap.toFixed(1)+' m';ctx.font='bold 9px Arial';
+            const width=ctx.measureText(text).width,px=Math.min(296-width/2,X(x)-width/2-4),py=Y((a+b)/2);
+            ctx.fillStyle='rgba(255,255,255,.92)';ctx.fillRect(px-width/2-2,py-7,width+4,13);
+            ctx.fillStyle='#a51d1d';ctx.textAlign='center';ctx.fillText(text,px,py+3);ctx.restore();
+          }
+        });
+        const note=document.createElement('div');note.style.fontSize='10px';
+        note.textContent='Mean-depth spacing; lines numbered from own goal. Single-player groups count as lines.';gapPanel.appendChild(note);
+      }
       const active=d.events.filter(e=>e.frame_start<=f.frame&&e.frame_end>=f.frame);
       const phase=d.phases.filter(p=>p.frame_start<=f.frame&&f.frame<p.frame_end).sort((a,b)=>b.frame_start-a.frame_start)[0]
         ||(!d.phases.length?active.find(e=>e.event_type==='player_possession'):null);
       const phasePanel=document.getElementById('phase');phasePanel.replaceChildren();
-      for(const [label,key] of [['Defending phase','team_out_of_possession_phase_type']]){
-        const row=document.createElement('div');row.textContent=label+': '+pretty(phase?.[key]);phasePanel.appendChild(row);
-      }
+      phasePanel.textContent=pretty(phase?.team_out_of_possession_phase_type)
+        .replace(/\\b\\w/g,letter=>letter.toUpperCase());
       const notes=[],labels=[];
       const breaksPanel=document.getElementById('linebreaks');breaksPanel.replaceChildren();
       const actualBreaks=active.filter(e=>e.event_type==='player_possession'&&e.end_type==='pass'&&e.pass_outcome==='successful'&&['first','second_last','last'].some(k=>isTrue(e[k+'_line_break'])));
@@ -231,7 +342,64 @@ def animation_html(tracking, lineup, metadata, defending_team, formation, ball=N
       if(index===d.frames.length-1){stop();return}requestAnimationFrame(tick)}
     play.onclick=()=>{if(running){stop();return}if(index===d.frames.length-1){index=0;elapsed=0;draw()}running=true;play.textContent='Pause';last=null;requestAnimationFrame(tick)};
     document.getElementById('restart').onclick=()=>{stop();index=0;elapsed=0;draw()};
-    for(const id of ["runs","options","engagements","showpossession"])document.getElementById(id).onchange=draw;
+    for(const id of ["runs","options","engagements","showpossession","defenselines","linegaps"])document.getElementById(id).onchange=draw;
+    const exportButton=document.getElementById('exportmp4'),cancelExport=document.getElementById('cancelExport');
+    const exportStatus=document.getElementById('exportstatus'),download=document.createElement('a');
+    download.hidden=true;document.body.appendChild(download);
+    const mp4Type=typeof MediaRecorder!=='undefined'&&typeof c.captureStream==='function'
+      ?['video/mp4;codecs=avc1.640033','video/mp4;codecs=avc1.42E033','video/mp4'].find(type=>MediaRecorder.isTypeSupported(type)):null;
+    let exporting=false,cancelled=false,downloadURL=null;
+    if(!mp4Type){exportButton.disabled=true;exportStatus.textContent='MP4 recording is unavailable in this browser. Open this page in a current Chrome or Safari browser.';}
+    cancelExport.onclick=()=>{cancelled=true};
+    document.addEventListener('visibilitychange',()=>{if(exporting&&document.hidden)cancelled=true});
+    exportButton.onclick=async()=>{
+      if(exporting||!mp4Type)return;
+      const savedIndex=index,savedElapsed=elapsed;
+      stop();exporting=true;cancelled=false;
+      const controls=[play,document.getElementById('restart'),exportButton,...document.querySelectorAll('input[type=checkbox]')];
+      const disabled=controls.map(control=>control.disabled);controls.forEach(control=>control.disabled=true);
+      cancelExport.hidden=false;
+      if(downloadURL){URL.revokeObjectURL(downloadURL);downloadURL=null}
+      let stream,recorder,recordingError=null;
+      try{
+        index=0;elapsed=0;draw();
+        stream=c.captureStream(30);
+        recorder=new MediaRecorder(stream,{mimeType:mp4Type,videoBitsPerSecond:12000000});
+        const chunks=[];
+        const finished=new Promise(resolve=>{
+          recorder.ondataavailable=event=>{if(event.data.size)chunks.push(event.data)};
+          recorder.onerror=event=>{recordingError=event.error||new Error('Video encoder failed')};
+          recorder.onstop=resolve;
+        });
+        recorder.start(1000);
+        const start=performance.now(),end=duration()*1000+100;
+        let nextFrame=index<d.frames.length-1?delay():Infinity;
+        while(performance.now()-start<end&&!cancelled&&!recordingError){
+          const time=performance.now()-start;
+          while(index<d.frames.length-1&&time>=nextFrame){index++;nextFrame+=index<d.frames.length-1?delay():Infinity}
+          draw();
+          exportStatus.textContent='Exporting MP4: '+Math.min(100,Math.floor(time/end*100))+'% — keep this tab visible.';
+          await new Promise(resolve=>setTimeout(resolve,1000/30));
+        }
+        if(recorder.state!=='inactive')recorder.stop();
+        await finished;
+        if(recordingError)throw recordingError;
+        if(cancelled){exportStatus.textContent='Export cancelled. Keep this tab visible while exporting.';return}
+        const blob=new Blob(chunks,{type:recorder.mimeType});
+        if(!blob.size)throw new Error('The video encoder produced an empty file');
+        downloadURL=URL.createObjectURL(blob);download.href=downloadURL;
+        download.download='pitch-period-'+d.frames[0].period+'-frames-'+d.frames[0].frame+'-'+d.frames[d.frames.length-1].frame+'.mp4';
+        download.click();
+        exportStatus.textContent='';
+      }catch(error){exportStatus.textContent='MP4 export failed: '+error.message+'. Try a current Chrome or Safari browser.';}
+      finally{
+        if(recorder&&recorder.state!=='inactive')recorder.stop();
+        if(stream)stream.getTracks().forEach(track=>track.stop());
+        exporting=false;cancelExport.hidden=true;
+        controls.forEach((control,i)=>control.disabled=disabled[i]);
+        index=savedIndex;elapsed=savedElapsed;draw();
+      }
+    };
     const formatEPV=value=>value===null||value===undefined?'Unavailable':(value>=0?'+':'')+value.toFixed(4);
     play.disabled=d.frames.length<2;draw();
     const reportHeight=()=>parent.postMessage({type:'defense-animation-height',height:Math.ceil(document.body.getBoundingClientRect().height)},'*');
@@ -245,7 +413,8 @@ def animation_html(tracking, lineup, metadata, defending_team, formation, ball=N
       if(event.source===frame.contentWindow&&event.data?.type==='defense-animation-height'&&Number.isFinite(event.data.height)&&event.data.height>0){frame.style.height=(event.data.height+2)+'px';}
     };window.addEventListener('message',frame._resizeListener);}
     frame.contentWindow.postMessage('measure-defense-animation','*');"""
-    return HTML('<iframe title="Defensive moment animation" sandbox="allow-scripts" '
-                'style="width:310px;height:1030px;border:0;display:block" onload="'
+    markup = ('<iframe title="Defensive moment animation" scrolling="no" sandbox="allow-scripts allow-downloads" '
+                'style="width:100%;height:1030px;border:0;display:block;margin:0;padding:0" onload="'
                 + escape(resize_handler, quote=True) + '" srcdoc="'
                 + escape(document, quote=True) + '"></iframe>')
+    return markup if raw_html else HTML(markup)
