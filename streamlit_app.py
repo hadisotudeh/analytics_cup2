@@ -12,6 +12,8 @@ from src.defense_animation import animation_html, window_epv_for
 from src.organized_defense_viewer import passing_moments
 from src.parallel_coordinates import parallel_coordinates
 from src import streamlit_explorer
+from src.epv_analysis import structure_association, feature_correlations
+from src.all_matches_analysis import cached_analysis_windows
 from src.streamlit_explorer import (
     match_catalog, file_signature, build_match_features, cached_match_features, scope_key,
     intersection_windows,
@@ -27,7 +29,7 @@ SOURCE_VERSION = tuple((ROOT / 'src' / name).stat().st_mtime_ns for name in
 
 
 @st.cache_resource(show_spinner=False, max_entries=2)
-def parsed_match(match_id, signature):
+def parsed_match(match_id, signature, parser_version=(ROOT / 'src/data_parser.py').stat().st_mtime_ns):
     parser = SkillCorner(data_dir=DATA)
     try:
         return dict(zip(('metadata', 'lineup', 'tracking', 'events', 'phases', 'goalkeepers', 'ball'),
@@ -44,6 +46,12 @@ def match_features(match_id, signature, source_version):
         return build_match_features(match_id, tables, metadata)
     return cached_match_features(ROOT / '.cache' / 'defense_features', match_id,
                                  signature, source_version, build)
+
+
+@st.cache_data(show_spinner=False, max_entries=40)
+def analysis_match_features(match_id, signature, source_version):
+    return cached_analysis_windows(DATA, ROOT / '.cache' / 'all_matches_analysis',
+                                   match_id, signature, source_version)
 
 
 def selected_structure_window_ids(event, cases):
@@ -86,6 +94,179 @@ def reset_selections():
     st.session_state['selection_generation'] = st.session_state.get('selection_generation', 0) + 1
 
 
+@st.cache_data(show_spinner=False)
+def ball_zones(match_id, signature):
+    events = pd.read_csv(DATA / f'{match_id}_dynamic_events.csv', low_memory=False,
+                         usecols=['event_type', 'team_id', 'period', 'frame_start',
+                                  'third_start', 'channel_start'])
+    events = events.loc[events.event_type.eq('player_possession')].copy()
+    metadata = json.loads((DATA / f'{match_id}_meta.json').read_text())
+    opponents = {metadata['home_team']['id']: metadata['away_team']['name'],
+                 metadata['away_team']['id']: metadata['home_team']['name']}
+    events['defending_team'] = events.team_id.map(opponents)
+    events['match_id'] = match_id
+    keys = ['match_id', 'defending_team', 'period', 'frame_start']
+    return events[keys + ['third_start', 'channel_start']].drop_duplicates(keys)
+
+
+def attach_ball_zones(windows, zones):
+    keys = ['match_id', 'defending_team', 'period', 'frame_start']
+    result = windows.merge(zones, on=keys, how='left', validate='many_to_one')
+    result['third_start'] = result.third_start.map({
+        'attacking_third': 'defensive_third', 'middle_third': 'middle_third',
+        'defensive_third': 'attacking_third'}).fillna('unknown')
+    result['channel_start'] = result.channel_start.map({
+        'wide_left': 'wing', 'wide_right': 'wing',
+        'half_space_left': 'half_space', 'half_space_right': 'half_space',
+        'center': 'center'}).fillna('unknown')
+    return result
+
+
+def filter_ball_zones(windows, third, channel):
+    thirds = ([third] if third != 'all' else []) if isinstance(third, str) else third
+    channels = ([channel] if channel != 'all' else []) if isinstance(channel, str) else channel
+    if thirds:
+        windows = windows.loc[windows.third_start.isin(thirds)]
+    if channels:
+        windows = windows.loc[windows.channel_start.isin(channels)]
+    return windows
+
+
+def epv_point_window(event, valid_ids):
+    """Resolve a plotted observation by identity, never by its sorted position."""
+    for point in reversed(event.get('selection', {}).get('points', [])):
+        custom = point.get('customdata')
+        if custom and custom[0] in valid_ids:
+            return custom[0]
+    return None
+
+
+def render_epv_analysis(cases, features=None, activity_filter=False, selection_scope=None):
+    # Older feature caches and already-imported helpers use epv_delta for the
+    # identical EPV Danger total. Keep both names available during live reruns.
+    cases = cases.copy()
+    if 'epv_danger' not in cases and 'epv_delta' in cases:
+        cases['epv_danger'] = cases['epv_delta']
+    if 'epv_delta' not in cases and 'epv_danger' in cases:
+        cases['epv_delta'] = cases['epv_danger']
+    if 'defensive_activity' not in cases:
+        cases['defensive_activity'] = cases.defensive_structure.str.rsplit('-', n=1).str[-1]
+    st.subheader('Defensive structures and EPV Danger')
+    selected_activity = 'All'
+    if activity_filter:
+        activity = st.radio('Defensive activity', ['All', 'Active', 'Passive'],
+                            horizontal=True, key='epv_activity_filter' if selection_scope is None else 'team_epv_activity_filter',
+                            help='Filters this analysis only. Active means pressing, counter-press '
+                                 'or recovery-press was recorded; passive means none was recorded.')
+        selected_activity = activity
+        if activity != 'All':
+            cases = cases.loc[cases.defensive_activity.eq(activity.lower())]
+    st.caption('Each merged window has equal weight. '
+               'EPV Danger sums attacking possession and pass-reception deltas; positive values '
+               'mean the opponent gained threat. Missing or non-finite measurements are excluded.')
+    if cases.empty:
+        st.info('No windows match the current selections.')
+        return
+    category = 'base_structure'
+    observed, summary, eta_squared = structure_association(cases, category)
+    if 'epv_danger' not in observed and 'epv_delta' in observed:
+        observed = observed.rename(columns={'epv_delta': 'epv_danger'})
+    st.caption(f'{len(observed):,} of {len(cases):,} windows have usable EPV Danger and structure labels.')
+    if observed.empty:
+        st.info('No usable EPV Danger measurements in this selection.')
+        return
+    st.metric('Structure association · η²', f'{eta_squared:.3f}' if pd.notna(eta_squared) else 'N/A',
+              help='Fraction of observed EPV Danger variance between structure groups (0–1). '
+                   'Requires at least two groups and nonconstant EPV Danger. This is descriptive, not causal.')
+    figure = go.Figure()
+    points = cases.loc[observed.index]
+    activity_colors = {'passive': '#7A9DCF', 'active': '#D48681'}
+    combined = selection_scope is None and selected_activity == 'All'
+    plot_groups = {'all': '#808080'} if combined else activity_colors
+    formations = summary.sort_values('mean').index.tolist()
+    positions = {formation: index for index, formation in enumerate(formations)}
+    for activity, color in plot_groups.items():
+        values = observed if combined else observed.loc[points.defensive_activity.eq(activity)]
+        if values.empty:
+            continue
+        if selection_scope is None:
+            figure.add_trace(go.Box(x=values[category], y=values.epv_danger,
+                                    name=activity.title(), legendgroup=activity,
+                                    marker_color=color, line_color=color,
+                                    boxpoints='outliers', boxmean=True))
+        else:
+            activity_points = points.loc[values.index]
+            # Stable horizontal spread separates overlapping windows without
+            # changing EPV values. Explicit numeric ticks avoid axis inference
+            # from empty legend traces, which could hide categorical points.
+            offsets = activity_points.window_id.map(
+                lambda value: (int(scope_key([value])[:8], 16) / 0xffffffff - .5) * .5)
+            figure.add_trace(go.Scatter(
+                x=(values[category].map(positions) + offsets).tolist(),
+                y=values.epv_danger.tolist(), mode='markers',
+                marker=dict(size=5, color=color, opacity=.8, line=dict(width=.5, color='white')),
+                selected=dict(marker=dict(size=7, opacity=1)),
+                unselected=dict(marker=dict(opacity=.5)),
+                name=activity.title(), legendgroup=activity,
+                customdata=activity_points[['window_id', 'match_label', 'period', 'frame_start',
+                                           'frame_end', 'defensive_activity', 'base_structure']].values.tolist(),
+                hovertemplate='Formation %{customdata[6]}<br>EPV Danger %{y:.4f}<br>%{customdata[1]}'
+                              '<br>Period %{customdata[2]} · frames %{customdata[3]}–%{customdata[4]}'
+                              '<br>%{customdata[5]}<extra></extra>'))
+    clicked_window = None
+    if selection_scope is not None:
+        figure.update_layout(clickmode='event+select', hovermode='closest')
+    figure.add_hline(y=0, line_dash='dot', line_color='gray')
+    figure.update_layout(yaxis_title='EPV Danger', xaxis_title='Defensive structure',
+                         boxmode='group', showlegend=True,
+                         legend=dict(orientation='h', y=1.02, yanchor='bottom'),
+                         xaxis=dict(categoryorder='array', categoryarray=summary.sort_values('mean').index.tolist(),
+                                    tickangle=-45, automargin=True),
+                         height=350, margin=dict(t=40, b=80))
+    if selection_scope is not None:
+        figure.update_xaxes(type='linear', tickmode='array', tickvals=list(positions.values()),
+                            ticktext=formations, range=[-.5, len(formations) - .5])
+    if selection_scope is None:
+        st.plotly_chart(figure, width='stretch', key='epv_structure_distribution')
+    else:
+        chart_key = 'team_epv_points_v2_' + scope_key([selection_scope, points.window_id.tolist()])
+        pending_key = chart_key + '_pending'
+        def select_point():
+            st.session_state[pending_key] = epv_point_window(
+                st.session_state.get(chart_key, {}), set(points.window_id))
+        st.plotly_chart(figure, width='stretch', key=chart_key,
+                        on_select=select_point, selection_mode='points')
+        # Consume only a new selection; persistent Plotly highlights must not
+        # override Previous/Next or the window dropdown on subsequent reruns.
+        clicked_window = st.session_state.pop(pending_key, None)
+        if clicked_window not in set(points.window_id):
+            clicked_window = None
+        st.caption('Click a window point to show it on the pitch. Blue = passive; red = active. '
+                   'Points are spread horizontally for easier selection; their EPV values are unchanged. '
+                   'This analysis follows the team filters and plot selections above.')
+    st.dataframe(summary.rename(columns={'windows': 'Windows', 'mean': 'Mean EPV Danger',
+                                        'median': 'Median EPV Danger', 'std': 'Standard deviation'}),
+                 width='stretch')
+    if features:
+        render_feature_correlations(cases, features)
+    st.caption('These are unadjusted associations: window duration, ball position, opposition and '
+               'match context can affect EPV Danger. Windows within a match are related; small groups and '
+               'many categories can inflate η². No significance or causal claim is implied.')
+    return clicked_window
+
+
+def render_feature_correlations(cases, features):
+    method = st.radio('Feature correlation method', ['Spearman', 'Pearson'], horizontal=True,
+                      key='epv_correlation_method',
+                      help='Spearman measures rank association; Pearson measures linear association.')
+    correlations = feature_correlations(cases, features, method)
+    st.dataframe(correlations, hide_index=True, width='stretch',
+                 column_config={'Correlation': st.column_config.NumberColumn(format='%.3f')})
+    st.caption('Feature correlations range from −1 to +1 and use complete pairs separately for each '
+               'feature. Positive means larger feature values accompany higher EPV Danger. '
+               'At least three paired windows and variation in both values are required.')
+
+
 def main():
     st.set_page_config(page_title='Defensive Structure Explorer', page_icon='⚽', layout='wide')
     st.markdown('''<style>
@@ -104,9 +285,9 @@ def main():
     st.markdown('<h1 style="text-align: center;">Defensive Structure Explorer</h1>', unsafe_allow_html=True)
     st.caption('We use the defensive structure labels defined in '
                '<strong style="color: #00c800;">SkillCorner</strong>’s '
-               '[Dynamic Events]('
+               '**[Dynamic Events]('
                'https://26560301.fs1.hubspotusercontent-eu1.net/hubfs/26560301/Guides/'
-               'Dynamic%20Events/20250216%20-%20Dynamic%20Events%20CSV%20Specifications.pdf) '
+               'Dynamic%20Events/20250216%20-%20Dynamic%20Events%20CSV%20Specifications.pdf)** '
                'and enrich them with tracking data to explore defensive structures.',
                unsafe_allow_html=True)
     catalog = match_catalog(DATA)
@@ -188,18 +369,43 @@ def main():
                  'feature distributions, summary metrics, and pitch windows. Set pieces, '
                  'chaotic phases, transitions, and quick breaks are excluded.')
         phases = available_phases if selected_phase == 'All' else [selected_phase]
+    zones = pd.concat([ball_zones(mid, file_signature(DATA, mid)) for mid in match_ids], ignore_index=True)
+    cases = attach_ball_zones(cases, zones)
     with st.sidebar:
-        state = st.selectbox('State', ['all', 'reset'], key=f'state_{team}',
-                             help='Reset: all 11 defending players, including the goalkeeper, are '
-                                  'at or behind the ball toward their own goal at the window start. '
-                                  'Incomplete tracking is excluded.')
+        zone_labels = {
+            'reset': 'In Front',
+            'third:defensive_third': 'Third · Defensive',
+            'third:middle_third': 'Third · Middle',
+            'third:attacking_third': 'Third · Attacking',
+            'channel:wing': 'Channel · Wing',
+            'channel:half_space': 'Channel · Half Space',
+            'channel:center': 'Channel · Centre',
+        }
+        zone_key = f'ball_zones_defending_{team}'
+        if zone_key in st.session_state:
+            st.session_state[zone_key] = [choice for choice in st.session_state[zone_key]
+                                          if choice in zone_labels]
+        zone_choices = st.multiselect(
+            'Ball Zone', list(zone_labels), format_func=zone_labels.get,
+            key=zone_key, placeholder='All ball zones',
+            help='Leave empty for all windows. Choose any thirds and channels: choices within '
+                 'the same category are alternatives; different categories must both match. '
+                 'In Front additionally requires all 11 defenders at or behind the ball. '
+                 'Positions use the window start, from the defending team’s perspective. '
+                 'Wing and Half Space each include both sides; '
+                 'merged windows use their first source window.')
+        state = 'reset' if 'reset' in zone_choices else 'all'
+        third = sorted(choice.split(':', 1)[1] for choice in zone_choices if choice.startswith('third:'))
+        channel = sorted(choice.split(':', 1)[1] for choice in zone_choices if choice.startswith('channel:'))
         st.button('Clear plot selections', on_click=reset_selections, width='stretch')
     cases = cases.loc[cases.defending_phase.isin(phases)].copy()
+    cases = filter_ball_zones(cases, third, channel)
     if state == 'reset':
         cases = cases.loc[cases.reset_at_start].copy()
     all_windows = pd.concat([classified_windows(match_id, file_signature(DATA, match_id),
-                                                SOURCE_VERSION, reset=state == 'reset')
+                                                SOURCE_VERSION, reset=state == 'reset').assign(match_id=match_id)
                              for match_id in match_ids], ignore_index=True)
+    all_windows = filter_ball_zones(attach_ball_zones(all_windows, zones), third, channel)
     all_windows = all_windows.loc[all_windows.defending_team.eq(team)
                                   & all_windows.defending_phase.isin(phases)]
     total_windows = len(all_windows)
@@ -208,15 +414,15 @@ def main():
     metric_columns[1].metric('Structure Type', cases.base_structure.nunique(), border=True)
     metric_columns[2].metric('All source windows', total_windows, border=True,
                              help='Organized and unorganized opponent passing windows with an explicit classification, '
-                                  'after the match, defending phase, and State filters.')
+                                  'after the match, defending phase, and ball-position filters.')
     metric_columns[3].metric('Organized source windows', organized_windows, border=True)
     metric_columns[4].metric('Organized %', f'{100 * organized_windows / total_windows:.1f}%'
                              if total_windows else 'N/A', border=True)
     if cases.empty:
-        st.info('No windows match the selected defending phases and state.')
+        st.info('No windows match the selected defending phases and ball-position filters.')
         st.stop()
     gap_columns = sorted(c for c in cases if c.startswith('line_gap_') and c.endswith('mean_m'))
-    scope = scope_key([team, sorted(match_ids), sorted(phases), state,
+    scope = scope_key([team, sorted(match_ids), sorted(phases), state, third, channel,
                        st.session_state.get('selection_generation', 0)])
     selections = []
     with plots:
@@ -286,6 +492,9 @@ def main():
 - All frames fall within the passing-possession window. No missing values are imputed.
 - Across different structures, the same red-line number may represent different tactical groups.''')
     selected = intersection_windows(cases, selections)
+    epv_window = render_epv_analysis(selected, activity_filter=True, selection_scope=scope)
+    if epv_window is not None:
+        clicked_window = epv_window
     with moment_panel:
         if selected.empty:
             st.subheader('Explore a window')
@@ -354,6 +563,7 @@ def main():
         with pitch:
             st.iframe('<style>html{overflow:hidden}body{margin:0}</style>' + animation,
                       height='content')
+
 
 
 if __name__ == '__main__':

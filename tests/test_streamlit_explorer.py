@@ -11,10 +11,44 @@ from src.streamlit_explorer import (
 )
 
 
-from streamlit_app import selected_structure_window_ids
+from streamlit_app import selected_structure_window_ids, attach_ball_zones, filter_ball_zones
 
 
 class StreamlitExplorerTests(unittest.TestCase):
+    def test_ball_zones_use_match_team_period_and_window_start(self):
+        windows = pd.DataFrame(dict(match_id=[1, 1, 2], defending_team=['A'] * 3,
+                                    period=[1, 2, 1], frame_start=[10] * 3,
+                                    frame_end=[50] * 3))
+        zones = pd.DataFrame(dict(match_id=[1, 1, 1], defending_team=['A'] * 3,
+                                  period=[1, 2, 1], frame_start=[10, 10, 20],
+                                  third_start=['middle_third', 'attacking_third', 'defensive_third'],
+                                  channel_start=['center', 'wide_left', 'wide_right']))
+        joined = attach_ball_zones(windows, zones)
+        self.assertEqual(len(joined), 3)
+        self.assertEqual(joined.third_start.tolist(), ['middle_third', 'defensive_third', 'unknown'])
+        self.assertEqual(len(filter_ball_zones(joined, 'all', 'all')), 3)
+        self.assertEqual(len(filter_ball_zones(joined, 'middle_third', 'center')), 1)
+        self.assertTrue(filter_ball_zones(joined, 'middle_third', 'wing').empty)
+        self.assertEqual(len(filter_ball_zones(joined, 'unknown', 'unknown')), 1)
+        self.assertEqual(len(filter_ball_zones(joined, [], [])), 3)
+        self.assertEqual(len(filter_ball_zones(joined, ['middle_third', 'defensive_third'], [])), 2)
+        self.assertEqual(len(filter_ball_zones(joined, ['middle_third', 'defensive_third'], ['center'])), 1)
+
+    def test_defending_zones_reverse_thirds_and_merge_both_sides(self):
+        zones = pd.DataFrame(dict(match_id=[1] * 5, defending_team=['A'] * 5,
+                                  period=[1] * 5, frame_start=list(range(5)),
+                                  third_start=['defensive_third', 'attacking_third', 'middle_third',
+                                               'middle_third', 'middle_third'],
+                                  channel_start=['wide_left', 'wide_right', 'half_space_left',
+                                                 'half_space_right', 'center']))
+        windows = zones[['match_id', 'defending_team', 'period', 'frame_start']].copy()
+        joined = attach_ball_zones(windows, zones)
+        self.assertEqual(joined.third_start.tolist()[:2], ['attacking_third', 'defensive_third'])
+        self.assertEqual(joined.channel_start.tolist(), ['wing', 'wing', 'half_space', 'half_space', 'center'])
+        self.assertEqual(len(filter_ball_zones(joined, [], ['wing'])), 2)
+        self.assertEqual(len(filter_ball_zones(joined, [], ['half_space'])), 2)
+        self.assertEqual(len(filter_ball_zones(joined, ['defensive_third'], ['wing'])), 1)
+
     def test_reset_uses_start_frame_team_direction_and_complete_team(self):
         windows = pd.DataFrame({'defending_team': ['A', 'A', 'B', 'B'],
                                 'period': [1, 2, 1, 2], 'frame_start': [10] * 4})

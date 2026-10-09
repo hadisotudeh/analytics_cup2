@@ -1,5 +1,6 @@
 """Parallel coordinates with selected-window summaries and linked range filters."""
 from pathlib import Path
+from functools import lru_cache
 import hashlib
 import json
 import numpy as np
@@ -7,10 +8,10 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v2 as components
 
-_chart = components.component(
-    'defense_parallel_coordinates',
-    js=Path(__file__).with_suffix('.js').read_text(),
-)
+@lru_cache(maxsize=8)
+def _chart_for_source(source):
+    version = hashlib.sha256(source.encode()).hexdigest()[:12]
+    return components.component(f'defense_parallel_coordinates_{version}', js=source)
 
 
 def parallel_payload(cases, features, highlighted=None):
@@ -65,6 +66,8 @@ def parallel_coordinates(cases, features, key, highlighted=None):
         st.info('No feature measurements are available for this selection.')
         return None, None
     payload['ranges'] = st.session_state.get(key, {}).get('ranges', {})
-    result = _chart(data=payload, key=key, default={'ranges': {}},
+    # Read on each rerun so imported modules cannot retain outdated chart styles.
+    chart = _chart_for_source(Path(__file__).with_suffix('.js').read_text())
+    result = chart(data=payload, key=key, default={'ranges': {}},
                     on_ranges_change=lambda: None, on_window_click_change=lambda: None)
     return parallel_selected_ids(cases, result.ranges), result.window_click

@@ -59,6 +59,7 @@ class SkillCorner:
         ball = row.get("ball_data") or {}
         return {"period": row["period"], "frame": row["frame"],
                 "timestamp": row["timestamp"],
+                "image_corners_projection": row.get("image_corners_projection"),
                 **{key: ball.get(key) for key in ("x", "y", "z", "is_detected")}}
 
     def load_ball(self, match_id):

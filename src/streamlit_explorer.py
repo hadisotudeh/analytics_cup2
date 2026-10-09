@@ -253,6 +253,8 @@ def merge_match_windows(cases, tables, metadata):
                 last.iloc[-1].get('last_defensive_line_height_end') if len(last) else None,
             ]), errors='coerce').replace([np.inf, -np.inf], np.nan)
             merged.at[idx, 'defensive_line_height_m'] = heights.mean() if heights.notna().all() else np.nan
+    # Same total shown as EPV Danger on the pitch; retain epv_delta for existing consumers.
+    merged['epv_danger'] = merged['epv_delta']
     merged['window_id'] = merged[WINDOW_KEYS].astype(str).agg('|'.join, axis=1)
     return merged
 

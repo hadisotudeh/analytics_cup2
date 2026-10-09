@@ -54,6 +54,19 @@ def defensive_line_groups(tracking, lineup, defending_team, formation):
     return groups
 
 
+def tv_view_polygon(projection, sign):
+    """Rotate a complete camera footprint into the defending team's pitch view."""
+    if not isinstance(projection, dict):
+        return None
+    points = []
+    for corner in ('top_left', 'bottom_left', 'bottom_right', 'top_right'):
+        x, y = projection.get('x_' + corner), projection.get('y_' + corner)
+        if x is None or y is None or not np.isfinite([x, y]).all():
+            return None
+        points.append(dict(x=-float(y) * sign, y=float(x) * sign))
+    return points
+
+
 def animation_html(tracking, lineup, metadata, defending_team, formation, ball=None, events=None, window_duration=None, window_epv=None, organized=True, phases=None, raw_html=False, defensive_activity=None, window_bounds=None):
     numbers = lineup.set_index('player_id')['jersey_number'].to_dict()
     teams = {}
@@ -66,8 +79,10 @@ def animation_html(tracking, lineup, metadata, defending_team, formation, ball=N
     home_sign = 1 if metadata["home_team_side"][period - 1] == "left_to_right" else -1
     sign = home_sign if defending_team == metadata["home_team"]["name"] else -home_sign
     ball_lookup = {}
+    tv_lookup = {}
     if ball is not None:
         for row in ball.loc[ball.period.eq(period) & ball.frame.between(tracking.frame.min(), tracking.frame.max())].itertuples():
+            tv_lookup[int(row.frame)] = tv_view_polygon(getattr(row, 'image_corners_projection', None), sign)
             if pd.notna(row.x) and pd.notna(row.y):
                 ball_lookup[int(row.frame)] = dict(x=-row.y * sign, y=row.x * sign,
                     z=float(row.z) if pd.notna(row.z) else None,
@@ -108,6 +123,7 @@ def animation_html(tracking, lineup, metadata, defending_team, formation, ball=N
                                 team=row.team_name))
         timestamp = rows.iloc[0].get('timestamp')
         frames.append(dict(frame=int(frame), period=int(rows.iloc[0]["period"]), players=players, ball=ball_lookup.get(int(frame)),
+                           tv_view=tv_lookup.get(int(frame)),
                            time=pd.Timestamp(timestamp).isoformat() if pd.notna(timestamp) else None))
     window_tracking = (tracking.loc[tracking.frame.between(*window_bounds)]
                        if window_bounds is not None else tracking)
@@ -142,7 +158,11 @@ def animation_html(tracking, lineup, metadata, defending_team, formation, ball=N
     <label style="color:#c03555"><input id="engagements" type="checkbox" checked>Engagements</label>
     <label style="color:#dc2626"><input id="defenselines" type="checkbox" checked>Defensive lines</label>
     <label style="color:#dc2626"><input id="linegaps" type="checkbox" checked>Line distances</label>
+    <label style="color:#64748b"><input id="tvview" type="checkbox" checked>TV view</label>
+    <label style="color:#64748b"><input id="pitchzones" type="checkbox">Show pitch zones</label>
     </div>
+    <div id="tvstatus" style="color:#64748b;line-height:1.6"></div>
+    <div id="zonestatus" style="color:#64748b;line-height:1.6"></div>
     <div id="linegapdetails" style="color:#a51d1d;line-height:1.6;margin:6px 0"></div>
     <div style="margin:8px 0;padding:10px;border:1px solid #dce2e9;border-radius:8px;background:#f8fafc">
     <div id="possession" style="color:#9a5a00;line-height:1.5;margin:5px 0"></div>
@@ -200,6 +220,14 @@ def animation_html(tracking, lineup, metadata, defending_team, formation, ball=N
       if(d.window_epv){
         ctx.fillStyle='#17212b';ctx.font='bold 11px Arial';ctx.fillText('EPV Danger: '+formatEPV(d.window_epv.total),150,67);
       }
+      const showTV=document.getElementById('tvview').checked;
+      document.getElementById('tvstatus').textContent=showTV
+        ?(current.tv_view?'Shaded area: visible TV view':'TV view unavailable for this frame'):'';
+      if(showTV&&current.tv_view){
+        ctx.save();ctx.beginPath();ctx.rect(X(-d.width/2),Y(d.length/2),d.width*scale,d.length*scale);ctx.clip();
+        ctx.beginPath();current.tv_view.forEach((p,i)=>{if(i===0)ctx.moveTo(X(p.x),Y(p.y));else ctx.lineTo(X(p.x),Y(p.y))});ctx.closePath();
+        ctx.fillStyle='rgba(76,133,39,0.05)';ctx.fill();ctx.restore();
+      }
       ctx.strokeStyle='#9aa3ad';ctx.lineWidth=.8;
       box(-d.width/2,-d.length/2,d.width,d.length);line(-d.width/2,0,d.width/2,0);circle(0,0,9.15);
       for(const end of [-1,1]){const base=end*d.length/2;
@@ -209,6 +237,24 @@ def animation_html(tracking, lineup, metadata, defending_team, formation, ball=N
         ctx.beginPath();ctx.arc(X(0),Y(spot),9.15*scale,(end<0?217:37)*Math.PI/180,(end<0?323:143)*Math.PI/180);ctx.stroke();
       }
       const f=d.frames[index];
+      const showZones=document.getElementById('pitchzones').checked;
+      document.getElementById('zonestatus').textContent=showZones
+        ?'Pitch zones: defending team’s perspective. Wing and Half Space include both sides, matching the filters.':'';
+      if(showZones){
+        ctx.save();ctx.strokeStyle='#94a3b8';ctx.lineWidth=.65;ctx.setLineDash([]);
+        for(const x of [-20.16,-9.16,9.16,20.16])line(x,-d.length/2,x,d.length/2);
+        for(const y of [-d.length/6,d.length/6])line(-d.width/2,y,d.width/2,y);
+        const bounds=[-d.width/2,-20.16,-9.16,9.16,20.16,d.width/2];
+        const names=[['Wing'],['Half','Space'],['Centre'],['Half','Space'],['Wing']];
+        ctx.fillStyle='#64748b';ctx.textAlign='center';ctx.font='6px Arial';
+        names.forEach((words,i)=>words.forEach((word,j)=>ctx.fillText(word,X((bounds[i]+bounds[i+1])/2),Y(d.length/2-3)+j*7)));
+        ctx.font='7px Arial';
+        for(const [y,label] of [[d.length/3,'Attacking third'],[0,'Middle third'],[-d.length/3,'Defensive third']]){
+          ctx.save();ctx.translate(X(-d.width/2)+7,Y(y));ctx.rotate(-Math.PI/2);
+          ctx.fillText(label,0,0);ctx.restore();
+        }
+        ctx.restore();
+      }
       const positions=new Map(f.players.map(p=>[p.id,p]));
       if(inWindow&&document.getElementById('defenselines').checked){
         ctx.save();ctx.strokeStyle='#dc2626';ctx.lineWidth=2;ctx.setLineDash([]);
@@ -342,7 +388,7 @@ def animation_html(tracking, lineup, metadata, defending_team, formation, ball=N
       if(index===d.frames.length-1){stop();return}requestAnimationFrame(tick)}
     play.onclick=()=>{if(running){stop();return}if(index===d.frames.length-1){index=0;elapsed=0;draw()}running=true;play.textContent='Pause';last=null;requestAnimationFrame(tick)};
     document.getElementById('restart').onclick=()=>{stop();index=0;elapsed=0;draw()};
-    for(const id of ["runs","options","engagements","showpossession","defenselines","linegaps"])document.getElementById(id).onchange=draw;
+    for(const id of ["runs","options","engagements","showpossession","defenselines","linegaps","tvview","pitchzones"])document.getElementById(id).onchange=draw;
     const exportButton=document.getElementById('exportmp4'),cancelExport=document.getElementById('cancelExport');
     const exportStatus=document.getElementById('exportstatus'),download=document.createElement('a');
     download.hidden=true;document.body.appendChild(download);

@@ -44,14 +44,14 @@ export default function(component) {
     const lines=node(svg,'g',{'fill':'none'});
     for(const row of selectedRows){
       const path=node(lines,'polyline',{points:visibleAxes.map(i=>`${x(i)},${y(row.values[i],axes[i])}`).join(' '),
-        stroke:'#2563eb','stroke-opacity':opacity,
-        'stroke-width':1.2,'stroke-dasharray':visibleAxes.some(i=>row.values[i]===null)?'3 3':'',
+        stroke:'#808080','stroke-opacity':opacity,
+        'stroke-width':0.3,'stroke-dasharray':'none',
         'pointer-events':'stroke',cursor:'pointer',tabindex:0,role:'button','aria-label':'Show window on pitch: '+row.label});
       node(path,'title',{},row.label+'\n'+axes.map((a,i)=>a.label+': '+(row.values[i]===null?'Missing':fmt(row.values[i])+' '+a.unit)).join('\n'));
       path.onclick=()=>setTriggerValue('window_click',row.id);
       path.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setTriggerValue('window_click',row.id);}};
-      path.onmouseenter=()=>{path.setAttribute('stroke','#0f172a');path.setAttribute('stroke-width','3');path.setAttribute('stroke-opacity','1');};
-      path.onmouseleave=()=>{path.setAttribute('stroke','#2563eb');path.setAttribute('stroke-width','1.2');path.setAttribute('stroke-opacity',String(opacity));};
+      path.onmouseenter=()=>{path.setAttribute('stroke','#404040');path.setAttribute('stroke-width','0.75');path.setAttribute('stroke-opacity','1');};
+      path.onmouseleave=()=>{path.setAttribute('stroke','#808080');path.setAttribute('stroke-width','0.3');path.setAttribute('stroke-opacity',String(opacity));};
     }
     visibleAxes.forEach(i=>{
       const a=axes[i], px=x(i);
@@ -94,7 +94,7 @@ export default function(component) {
   svg.onpointerup=e=>{if(!drag)return;drag=null;if(svg.hasPointerCapture(e.pointerId))svg.releasePointerCapture(e.pointerId);commit();};
   svg.onpointercancel=()=>{drag=null;ranges=structuredClone(data.ranges||{});draw();};
   const legend=document.createElement('p');
-  legend.textContent='Selected windows only · Green band: middle 50% · Green mark: median · Dashed lines: missing measurements';
+  legend.textContent='Selected windows only · Green band: middle 50% · Green mark: median';
   legend.style.cssText='color:#64748b;line-height:1.5;margin:4px 0 10px';root.append(legend);
   const details=document.createElement('details'), summary=document.createElement('summary');summary.textContent='Set exact ranges';details.append(summary);root.append(details);
   axes.forEach((a,i)=>{
