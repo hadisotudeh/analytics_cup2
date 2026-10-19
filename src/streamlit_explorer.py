@@ -9,7 +9,7 @@ import pandas as pd
 
 from src.defensive_shape import match_shape_cases
 from src.defensive_line_distances import match_line_distances
-from src.defense_animation import window_epv_for
+from src.defense_animation import window_epv_for, defensive_line_groups, average_defender_positions
 
 WINDOW_KEYS = ['match_id', 'defending_team', 'period', 'frame_start', 'frame_end', 'defensive_structure']
 RAW_SUFFIXES = ['meta.json', 'tracking.jsonl', 'dynamic_events.csv', 'phases_of_play.csv']
@@ -38,14 +38,14 @@ def cached_match_features(cache_dir, match_id, signature, source_version, build)
     return result
 
 
-def center_back_distance(window, lineup, defending_team, expected_frames):
-    """Window mean of pairwise Euclidean CB distances, using complete frames."""
-    ids = lineup.loc[lineup.team_name.eq(defending_team)
-                     & lineup.skillcorner_position.isin(['CB', 'LCB', 'RCB']), 'player_id']
-    positions = window.loc[window.team_name.eq(defending_team) & window.player_id.isin(ids)]
-    members = positions.player_id.unique()
-    if len(members) < 2:
+def center_back_distance(window, lineup, defending_team, expected_frames, formation):
+    """Mean distance of the two most central members of the deepest red line."""
+    groups = defensive_line_groups(window, lineup, defending_team, formation)
+    if not groups or len(groups[0]) < 2:
         return float('nan'), 0.
+    means = average_defender_positions(window, lineup, defending_team).loc[groups[0]]
+    members = means.y.abs().sort_values(kind='stable').index[:2].tolist()
+    positions = window.loc[window.team_name.eq(defending_team) & window.player_id.isin(members)]
     positions = (positions.replace([np.inf, -np.inf], np.nan)
                  .drop_duplicates(['frame', 'player_id']))
     x = positions.pivot(index='frame', columns='player_id', values='x').reindex(columns=members)
@@ -129,7 +129,8 @@ def build_match_features(match_id, tables, metadata):
         window = tracking.iloc[np.searchsorted(frames, row.frame_start):
                                np.searchsorted(frames, row.frame_end, side='right')]
         distance, coverage = center_back_distance(window, tables['lineup'], row.defending_team,
-                                                  int(row.frame_end - row.frame_start + 1))
+                                                  int(row.frame_end - row.frame_start + 1),
+                                                  row.defensive_structure)
         distances.append(distance)
         coverages.append(coverage)
     result['center_back_distance_m'] = distances
@@ -233,7 +234,8 @@ def merge_match_windows(cases, tables, metadata):
             samples = geometry[row.period].loc[row.frame_start:row.frame_end]
             merged.at[idx, 'compactness_hull_area_m2'] = samples.area.mean()
             merged.at[idx, 'geometry_frame_coverage'] = len(samples) / expected
-            distance, coverage = center_back_distance(window, tables['lineup'], team, expected)
+            distance, coverage = center_back_distance(window, tables['lineup'], team, expected,
+                                                      row.base_structure)
             merged.at[idx, 'center_back_distance_m'] = distance
             merged.at[idx, 'center_back_frame_coverage'] = coverage
             pairs, _, _ = window_line_distances(window, tables['lineup'], team, row.base_structure)

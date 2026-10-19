@@ -21,7 +21,7 @@ pipenv sync
 pipenv run streamlit run streamlit_app.py
 ```
 
-Choose a defending team in the sidebar, then all matches or specific matches and all defensive structures or a selected subset. The app uses matches cached in `data/`; first-time feature extraction is cached in memory. It does not save CSV files.
+Choose a defending team in the sidebar, then all matches or specific matches and all defensive structures or a selected subset. On first launch, the app automatically downloads missing match files into `data/` with a progress indicator; no notebook run is needed. This requires internet access and can take several minutes because tracking files are large. Later launches reuse existing files, and interrupted downloads can be retried. First-time feature extraction is cached in memory.
 
 The strip plots show each adjacent red-line gap, mean compactness, and endpoint-mean defensive line height. Drag horizontally to select windows; selections across plots are combined. Clear plot selections to reset. The tracking animation and Previous/Next controls browse matching windows. Feature definitions match the notebook, including singleton skipping and missing-frame handling.
 

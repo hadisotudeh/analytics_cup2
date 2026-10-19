@@ -10,7 +10,7 @@ from src.all_matches_analysis import analysis_signature, analysis_source_version
 
 def main():
     st.set_page_config(page_title='All Matches · EPV Danger', page_icon='⚽', layout='wide')
-    st.title('All matches · Defensive structures and EPV Danger')
+    st.title('Defensive structures and EPV Danger')
     catalog = match_catalog(DATA)
     if catalog.empty:
         st.info('No complete matches are available in data/.')
@@ -35,9 +35,6 @@ def main():
     if cases.empty:
         st.info('No organized defensive windows remain after phase exclusions.')
         return
-    st.caption('Organized passing windows, excluding set plays, chaotic phases, transitions and quick breaks. '
-               'Consecutive windows with the same formation and activity within a continuous phase are merged '
-               'and counted once. Windows without EPV Danger still count in the frequency plot.')
     st.subheader('Defensive structure frequency')
     counts = (cases.groupby(['base_structure', 'defensive_activity']).size().unstack(fill_value=0)
               .reindex(columns=['passive', 'active'], fill_value=0))
@@ -62,6 +59,9 @@ def main():
                                     autorange='reversed', categoryorder='array',
                                     categoryarray=counts.index.tolist()))
     st.plotly_chart(figure, width='stretch', key='all_matches_frequency')
+    st.caption('Organized passing windows, excluding set plays, chaotic phases, transitions and quick breaks. '
+               'Consecutive windows with the same formation and activity within a continuous phase are merged '
+               'and counted once. Windows without EPV Danger still count in the frequency plot.')
     st.caption(f'{len(cases):,} windows across {cases.match_id.nunique()} matches '
                f'and {cases.defending_team.nunique()} defending teams.')
     render_epv_analysis(cases, activity_filter=True)

@@ -35,6 +35,22 @@ class SkillCorner:
         matches["match_name"] = matches["home_team"] + " vs " + matches["away_team"]
         return matches
 
+    def download_match(self, match_id):
+        """Cache the four raw match files without parsing tracking into memory."""
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        base = f"https://raw.githubusercontent.com/SkillCorner/opendata/master/data/matches/{match_id}"
+        files = {
+            "meta.json": f"{base}/{match_id}_match.json",
+            "dynamic_events.csv": f"{base}/{match_id}_dynamic_events.csv",
+            "phases_of_play.csv": f"{base}/{match_id}_phases_of_play.csv",
+            "tracking.jsonl": (
+                "https://media.githubusercontent.com/media/SkillCorner/opendata/master/"
+                f"data/matches/{match_id}/{match_id}_tracking_extrapolated.jsonl"
+            ),
+        }
+        for suffix, url in files.items():
+            self._download(url, self.data_dir / f"{match_id}_{suffix}")
+
     def _download(self, url, destination):
         """Stream downloads and only cache successfully completed responses."""
         if destination.exists() and destination.stat().st_size:

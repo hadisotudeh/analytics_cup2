@@ -3,6 +3,7 @@ from pathlib import Path
 import base64
 from html import escape
 import json
+import requests
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -16,7 +17,7 @@ from src.epv_analysis import structure_association, feature_correlations
 from src.all_matches_analysis import cached_analysis_windows
 from src.streamlit_explorer import (
     match_catalog, file_signature, build_match_features, cached_match_features, scope_key,
-    intersection_windows,
+    intersection_windows, RAW_SUFFIXES,
 )
 
 ROOT = Path(__file__).resolve().parent
@@ -26,6 +27,36 @@ SOURCE_VERSION = tuple((ROOT / 'src' / name).stat().st_mtime_ns for name in
                        ['streamlit_explorer.py', 'defensive_shape.py', 'defensive_line_distances.py',
                         'defense_animation.py', 'organized_defense_viewer.py', 'passing_features.py',
                         'data_parser.py'])
+
+
+def ensure_match_data():
+    """Download missing raw data on first use and resume incomplete downloads."""
+    parser = SkillCorner(data_dir=DATA)
+    try:
+        with st.spinner('Checking match data…'):
+            matches = parser.load_matches()
+        missing = [int(match_id) for match_id in matches.match_id
+                   if not all((path := DATA / f'{match_id}_{suffix}').is_file()
+                              and path.stat().st_size > 0 for suffix in RAW_SUFFIXES)]
+        if not missing:
+            return
+        st.info('Downloading match data for first use. Files are saved locally and reused '
+                'on future runs. Tracking files are large; this can take several minutes.')
+        progress = st.progress(0, text=f'Downloading {len(missing)} missing matches…')
+        for index, match_id in enumerate(missing):
+            progress.progress(index / len(missing),
+                              text=f'Downloading match {match_id} ({index + 1}/{len(missing)})…')
+            parser.download_match(match_id)
+        progress.empty()
+    except (requests.RequestException, OSError, ValueError, KeyError) as error:
+        st.error(f'Could not prepare match data: {error}')
+        st.info('Check your internet connection and available disk space. Retry to resume; '
+                'completed files will be reused.')
+        if st.button('Retry data download'):
+            st.rerun()
+        st.stop()
+    finally:
+        parser.session.close()
 
 
 @st.cache_resource(show_spinner=False, max_entries=2)
@@ -161,9 +192,6 @@ def render_epv_analysis(cases, features=None, activity_filter=False, selection_s
         selected_activity = activity
         if activity != 'All':
             cases = cases.loc[cases.defensive_activity.eq(activity.lower())]
-    st.caption('Each merged window has equal weight. '
-               'EPV Danger sums attacking possession and pass-reception deltas; positive values '
-               'mean the opponent gained threat. Missing or non-finite measurements are excluded.')
     if cases.empty:
         st.info('No windows match the current selections.')
         return
@@ -171,7 +199,6 @@ def render_epv_analysis(cases, features=None, activity_filter=False, selection_s
     observed, summary, eta_squared = structure_association(cases, category)
     if 'epv_danger' not in observed and 'epv_delta' in observed:
         observed = observed.rename(columns={'epv_delta': 'epv_danger'})
-    st.caption(f'{len(observed):,} of {len(cases):,} windows have usable EPV Danger and structure labels.')
     if observed.empty:
         st.info('No usable EPV Danger measurements in this selection.')
         return
@@ -236,22 +263,20 @@ def render_epv_analysis(cases, features=None, activity_filter=False, selection_s
                 st.session_state.get(chart_key, {}), set(points.window_id))
         st.plotly_chart(figure, width='stretch', key=chart_key,
                         on_select=select_point, selection_mode='points')
-        # Consume only a new selection; persistent Plotly highlights must not
-        # override Previous/Next or the window dropdown on subsequent reruns.
+        # Consume only a new selection on subsequent reruns.
         clicked_window = st.session_state.pop(pending_key, None)
         if clicked_window not in set(points.window_id):
             clicked_window = None
-        st.caption('Click a window point to show it on the pitch. Blue = passive; red = active. '
-                   'Points are spread horizontally for easier selection; their EPV values are unchanged. '
-                   'This analysis follows the team filters and plot selections above.')
-    st.dataframe(summary.rename(columns={'windows': 'Windows', 'mean': 'Mean EPV Danger',
-                                        'median': 'Median EPV Danger', 'std': 'Standard deviation'}),
-                 width='stretch')
+    st.caption('Each merged window has equal weight. '
+               'EPV Danger sums attacking possession and pass-reception deltas; positive values '
+               'mean the opponent gained threat. Missing or non-finite measurements are excluded.')
+    st.caption(f'{len(observed):,} of {len(cases):,} windows have usable EPV Danger and structure labels.')
+    st.latex(r'\eta^2 = \frac{\sum_g n_g(\bar{x}_g - \bar{x})^2}{\sum_i(x_i - \bar{x})^2}')
+    st.caption('Structure association η² is between-formation variation divided by total variation. '
+               'Here, xᵢ is a window’s EPV Danger, x̄ is the overall mean, x̄_g is the mean for '
+               'formation g, and n_g is its window count. Each merged window has equal weight.')
     if features:
         render_feature_correlations(cases, features)
-    st.caption('These are unadjusted associations: window duration, ball position, opposition and '
-               'match context can affect EPV Danger. Windows within a match are related; small groups and '
-               'many categories can inflate η². No significance or causal claim is implied.')
     return clicked_window
 
 
@@ -290,9 +315,10 @@ def main():
                'Dynamic%20Events/20250216%20-%20Dynamic%20Events%20CSV%20Specifications.pdf)** '
                'and enrich them with tracking data to explore defensive structures.',
                unsafe_allow_html=True)
+    ensure_match_data()
     catalog = match_catalog(DATA)
     if catalog.empty:
-        st.info('No complete matches are cached in data/. Run the notebook’s data-loading cells first.')
+        st.info('No matches are available in the downloaded match index.')
         st.stop()
     teams = sorted(set(catalog.home_team) | set(catalog.away_team))
     with st.sidebar:
@@ -463,8 +489,6 @@ def main():
                    'gaps between passes. Each merged window is counted once in the frequency '
                    'plot and shown once in the window explorer. Summary counts above refer '
                    'to the original source windows.')
-        st.caption('Click a passive or active segment to show its windows on the pitch. '
-                   'Shift-click to select more segments. Clear plot selections resets all filters from plots.')
         st.subheader('Defensive features · parallel coordinates')
         st.caption('Only selected windows are shown; features with no measurements are hidden. '
                    'Each line represents one window. Drag vertically along an axis to filter; '
@@ -485,7 +509,7 @@ def main():
         with st.expander('How the features are measured'):
             st.markdown('''- **Line gap:** longitudinal distance between the mean depths of adjacent inferred red lines. Groups use the animation’s fixed, window-based membership; single-player groups count as lines. Distances are averaged over complete frames within each window.
 - **Compactness:** mean convex hull area across frames containing ten located outfield defenders.
-- **Center-back distance:** mean straight-line distance between lineup-tagged CB/LCB/RCB players. With three or more center backs, all pairwise distances are averaged. Uses frames with valid coordinates for every center back observed in the window; fewer than two yields no measurement.
+- **Center-back distance:** mean straight-line distance between the two central players in the last (deepest) red line. Players are selected by their mean lateral distance from the pitch center over the window, using the animation’s fixed line membership. Only frames with valid coordinates for both players are used; fewer than two players or unavailable line membership yields no measurement.
 - **Active/passive structures:** active means at least one recorded pressing, counter-press, or recovery-press engagement during the window; passive means none recorded.
 - **Defending phase:** the provider’s out-of-possession phase recorded on the passing window; missing labels appear as Unknown.
 - **Defensive line height:** average of the provider’s start/end values, requiring both; this is an endpoint approximation.
@@ -497,26 +521,13 @@ def main():
         clicked_window = epv_window
     with moment_panel:
         if selected.empty:
-            st.subheader('Explore a window')
-            st.write(f'**0 of {len(cases):,} windows** match the selections.')
             st.info('No windows satisfy all selections. Clear a selection or broaden the sidebar filters.')
             return
         pitch = st.container()
-        before_control, after_control = st.columns(2)
-        before_seconds = before_control.number_input('Seconds before', min_value=0, max_value=30,
-                                                       value=0, step=1, key='animation_before')
-        after_seconds = after_control.number_input('Seconds after', min_value=0, max_value=30,
-                                                     value=0, step=1, key='animation_after')
-        st.subheader('Explore a window')
-        st.write(f'**{len(selected):,} of {len(cases):,} windows** match the selections.')
-        order = st.selectbox('Window order', ['Attacking EPV increase', 'Match and frame'])
-        if order == 'Attacking EPV increase':
-            selected = selected.sort_values(['epv_delta', 'match_id', 'period', 'frame_start'],
-                                            ascending=[False, True, True, True], na_position='last')
-        else:
-            selected = selected.sort_values(['match_id', 'period', 'frame_start'])
+        selected = selected.sort_values(['epv_delta', 'match_id', 'period', 'frame_start'],
+                                        ascending=[False, True, True, True], na_position='last')
         selected = selected.reset_index(drop=True)
-        navigation_scope = scope_key([scope, order, selected.window_id.tolist()])
+        navigation_scope = scope_key([scope, selected.window_id.tolist()])
         navigation_key = f'window_{navigation_scope}'
         if navigation_key not in st.session_state:
             st.session_state[navigation_key] = 0
@@ -524,17 +535,9 @@ def main():
             clicked_positions = selected.index[selected.window_id.eq(clicked_window)]
             if len(clicked_positions):
                 st.session_state[navigation_key] = int(clicked_positions[0])
-        def step(delta):
-            st.session_state[navigation_key] = max(0, min(len(selected) - 1, st.session_state[navigation_key] + delta))
-        previous, following = st.columns(2)
-        previous.button('Previous', on_click=step, args=(-1,), disabled=st.session_state[navigation_key] == 0, width='stretch')
-        following.button('Next', on_click=step, args=(1,), disabled=st.session_state[navigation_key] == len(selected) - 1, width='stretch')
-        position = st.selectbox('Window', range(len(selected)), key=navigation_key,
-                               format_func=lambda i: f'{i + 1} · {int(selected.iloc[i].match_id)} · P{int(selected.iloc[i].period)} · {selected.iloc[i].time_start} · {selected.iloc[i].defensive_structure}')
-        row = selected.iloc[position]
-        st.caption(f'{row.match_label} · frames {int(row.frame_start)}–{int(row.frame_end)}')
-        playback_start = row.frame_start - before_seconds * 10
-        playback_end = row.frame_end + after_seconds * 10
+        row = selected.iloc[st.session_state[navigation_key]]
+        playback_start = row.frame_start
+        playback_end = row.frame_end
         match_id = int(row.match_id)
         tables = parsed_match(match_id, file_signature(DATA, match_id))
         metadata = json.loads((DATA / f'{match_id}_meta.json').read_text())
@@ -567,4 +570,9 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    page = st.navigation([
+        st.Page(main, title='Team', default=True),
+        st.Page('pages/1_All_Matches_Analysis.py', title='Overall',
+                url_path='All_Matches_Analysis'),
+    ])
+    page.run()

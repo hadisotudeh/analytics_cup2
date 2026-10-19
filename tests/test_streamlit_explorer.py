@@ -105,19 +105,30 @@ class StreamlitExplorerTests(unittest.TestCase):
                                'team_name': ['A', 'A', 'A', 'B', 'A', 'A'],
                                'x': [0., 3., 50., 60., 0., np.nan],
                                'y': [0., 4., 50., 60., 0., 4.]})
-        distance, coverage = center_back_distance(window, lineup, 'A', 2)
+        window['period'] = 1
+        distance, coverage = center_back_distance(window, lineup, 'A', 2, '2-1')
         self.assertEqual(distance, 5.)
         self.assertEqual(coverage, .5)
-        distance, coverage = center_back_distance(window, lineup, 'B', 2)
+        distance, coverage = center_back_distance(window, lineup, 'B', 2, '2-1')
         self.assertTrue(np.isnan(distance))
         self.assertEqual(coverage, 0.)
 
-    def test_three_center_backs_average_all_pairs(self):
+    def test_last_line_uses_two_central_players_regardless_of_lineup_tags(self):
         lineup = pd.DataFrame({'player_id': [1, 2, 3], 'team_name': ['A'] * 3,
-                               'skillcorner_position': ['LCB', 'CB', 'RCB']})
+                               'skillcorner_position': ['LB', 'RB', 'CB']})
         window = pd.DataFrame({'frame': [1] * 3, 'player_id': [1, 2, 3],
                                'team_name': ['A'] * 3, 'x': [0., 3., 0.], 'y': [0., 0., 4.]})
-        self.assertEqual(center_back_distance(window, lineup, 'A', 1), (4., 1.))
+        window['period'] = 1
+        self.assertEqual(center_back_distance(window, lineup, 'A', 1, '2-1'), (4., 1.))
+
+    def test_back_three_selects_only_two_players_nearest_pitch_center(self):
+        lineup = pd.DataFrame({'player_id': [1, 2, 3, 4, 5],
+                               'skillcorner_position': ['LB', 'RB', 'CB', 'CB', 'CB']})
+        window = pd.DataFrame({'period': [1] * 5, 'frame': [1] * 5,
+                               'player_id': [1, 2, 3, 4, 5], 'team_name': ['A'] * 5,
+                               'x': [0., 0., 0., 20., 20.],
+                               'y': [-2., 3., 15., 0., 1.]})
+        self.assertEqual(center_back_distance(window, lineup, 'A', 1, '3-2'), (5., 1.))
 
     def test_no_selection_differs_from_empty_brush(self):
         self.assertIsNone(selected_window_ids({'selection': {'points': [], 'box': [], 'lasso': []}}))
