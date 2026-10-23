@@ -7,14 +7,52 @@ import pandas as pd
 
 from src.streamlit_explorer import (
     selected_window_ids, intersection_windows, match_catalog, strip_figure, center_back_distance,
-    cached_match_features, reset_at_window_start,
+    reset_at_window_start, ordered_windows,
 )
 
 
 from streamlit_app import selected_structure_window_ids, attach_ball_zones, filter_ball_zones
+from src.cache import cached_match_result
 
 
 class StreamlitExplorerTests(unittest.TestCase):
+    def test_navigation_orders_numeric_danger_descending_with_missing_last(self):
+        cases = pd.DataFrame({'window_id': ['missing', 'lower', 'later', 'earlier', 'invalid'],
+                              'epv_danger': [None, '-.1', '.3', '.3', np.inf],
+                              'match_id': [1] * 5, 'period': [1] * 5,
+                              'frame_start': [0, 1, 30, 20, 40]})
+        ordered = ordered_windows(cases)
+        self.assertEqual(ordered.window_id.tolist(), ['earlier', 'later', 'lower', 'missing', 'invalid'])
+        self.assertEqual(cases.window_id.iloc[0], 'missing')
+        legacy = cases.rename(columns={'epv_danger': 'epv_delta'})
+        self.assertEqual(ordered_windows(legacy).window_id.tolist(), ordered.window_id.tolist())
+
+    def test_corrupt_cache_is_rebuilt_atomically(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cached_match_result(directory, 1, [], [], lambda: {'value': 1})
+            path = next(Path(directory).glob('*.pkl'))
+            path.write_bytes(b'truncated cache')
+            self.assertEqual(cached_match_result(directory, 1, [], [], lambda: {'value': 2}), {'value': 2})
+            self.assertEqual([file.suffix for file in Path(directory).iterdir()], ['.pkl'])
+
+    def test_parsed_table_cache_round_trip_skips_reparsing(self):
+        tables = {'tracking': pd.DataFrame({'frame': [1, 2], 'x': [0., 1.]}),
+                  'lineup': pd.DataFrame({'player_id': [7]})}
+        with tempfile.TemporaryDirectory() as directory:
+            cached_match_result(directory, 1, [1], [1], lambda: tables)
+            def unexpected_parse():
+                self.fail('A cached match should not be parsed again')
+            loaded = cached_match_result(directory, 1, [1], [1], unexpected_parse)
+            for name in tables:
+                pd.testing.assert_frame_equal(tables[name], loaded[name])
+            calls = []
+            def rebuild():
+                calls.append(True)
+                return tables
+            cached_match_result(directory, 1, [2], [1], rebuild)
+            cached_match_result(directory, 1, [2], [2], rebuild)
+            self.assertEqual(len(calls), 2)
+
     def test_ball_zones_use_match_team_period_and_window_start(self):
         windows = pd.DataFrame(dict(match_id=[1, 1, 2], defending_team=['A'] * 3,
                                     period=[1, 2, 1], frame_start=[10] * 3,
@@ -88,13 +126,13 @@ class StreamlitExplorerTests(unittest.TestCase):
             calls.append(True)
             return pd.DataFrame({'value': [len(calls)]})
         with tempfile.TemporaryDirectory() as directory:
-            first = cached_match_features(directory, 1, [1], [1], build)
-            second = cached_match_features(directory, 1, [1], [1], build)
+            first = cached_match_result(directory, 1, [1], [1], build)
+            second = cached_match_result(directory, 1, [1], [1], build)
             pd.testing.assert_frame_equal(first, second)
             self.assertEqual(len(calls), 1)
-            cached_match_features(directory, 1, [2], [1], build)
-            cached_match_features(directory, 1, [2], [2], build)
-            cached_match_features(directory, 2, [2], [2], build)
+            cached_match_result(directory, 1, [2], [1], build)
+            cached_match_result(directory, 1, [2], [2], build)
+            cached_match_result(directory, 2, [2], [2], build)
             self.assertEqual(len(calls), 4)
 
     def test_center_back_distance_uses_complete_frames_and_defending_team(self):

@@ -67,7 +67,7 @@ def tv_view_polygon(projection, sign):
     return points
 
 
-def animation_html(tracking, lineup, metadata, defending_team, formation, ball=None, events=None, window_duration=None, window_epv=None, organized=True, phases=None, raw_html=False, defensive_activity=None, window_bounds=None):
+def animation_html(tracking, lineup, metadata, defending_team, formation, ball=None, events=None, window_duration=None, window_epv=None, organized=True, phases=None, raw_html=False, defensive_activity=None, window_bounds=None, example_navigation=None):
     numbers = lineup.set_index('player_id')['jersey_number'].to_dict()
     teams = {}
     for side in ('home_team', 'away_team'):
@@ -452,6 +452,19 @@ def animation_html(tracking, lineup, metadata, defending_team, formation, ball=N
     new ResizeObserver(reportHeight).observe(document.body);
     window.addEventListener('message',event=>{if(event.source===parent&&event.data==='measure-defense-animation')reportHeight()});
     </script></body></html>'''
+    if example_navigation is not None:
+        current, total = example_navigation
+        navigation = (
+            f'<button id="previousExample" {"disabled" if current == 0 else ""}>Previous</button> '
+            f'<button id="nextExample" {"disabled" if current == total - 1 else ""}>Next</button> '
+            f'<span>Example {current + 1} of {total}</span> '
+        )
+        template = template.replace('<button id="restart">', navigation + '<button id="restart">')
+        template = template.replace("const play=document.getElementById('play');", """
+        for (const [id, direction] of [['previousExample', -1], ['nextExample', 1]]) {
+          document.getElementById(id).onclick=()=>parent.postMessage({type:'defense-example-navigation',direction},'*');
+        }
+        const play=document.getElementById('play');""")
     document = template.replace('__DATA__', json.dumps(payload).replace('<', '\\u003c'))
     resize_handler = """const frame=this;
     if(!frame._resizeListener){frame._resizeListener=event=>{

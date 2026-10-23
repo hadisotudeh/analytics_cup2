@@ -2,40 +2,14 @@
 from pathlib import Path
 import hashlib
 import json
-import os
-import tempfile
 import numpy as np
 import pandas as pd
 
-from src.defensive_shape import match_shape_cases
-from src.defensive_line_distances import match_line_distances
-from src.defense_animation import window_epv_for, defensive_line_groups, average_defender_positions
+from src.epv_analysis import finite_numeric
+from src.defense_animation import defensive_line_groups, average_defender_positions
 
 WINDOW_KEYS = ['match_id', 'defending_team', 'period', 'frame_start', 'frame_end', 'defensive_structure']
 RAW_SUFFIXES = ['meta.json', 'tracking.jsonl', 'dynamic_events.csv', 'phases_of_play.csv']
-
-
-def cached_match_features(cache_dir, match_id, signature, source_version, build):
-    """Reuse local features across sessions; invalidate when data or code changes."""
-    cache_dir = Path(cache_dir)
-    path = cache_dir / f'{match_id}_{scope_key([signature, source_version])}.pkl'
-    if path.exists():
-        try:
-            return pd.read_pickle(path)
-        except (OSError, ValueError, EOFError):
-            pass
-    result = build()
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile(dir=cache_dir, suffix='.tmp', delete=False) as output:
-            temporary = Path(output.name)
-            result.to_pickle(output)
-        os.replace(temporary, path)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
-    return result
 
 
 def center_back_distance(window, lineup, defending_team, expected_frames, formation):
@@ -106,66 +80,19 @@ def reset_at_window_start(windows, tables, metadata):
 
 
 def build_match_features(match_id, tables, metadata):
-    """Reuse notebook definitions and join all red-line pairs without duplicating windows."""
-    # Geometry needs only coordinates and identities; avoid copying annotation
-    # columns through hundreds of window slices, pivots, and deduplications.
+    """Classify possessions first, then compute geometry once per merged interval."""
+    from src.all_matches_analysis import build_source_windows
+
     tables = dict(tables, tracking=tables['tracking'][
         ['team_name', 'period', 'frame', 'player_id', 'x', 'y']])
-    shapes = match_shape_cases(match_id, tables, metadata)
-    gaps, _ = match_line_distances(match_id, tables, metadata)
-    if shapes.empty:
-        return shapes
-    result = shapes[WINDOW_KEYS + ['compactness_hull_area_m2', 'defensive_line_height_m',
-                                   'geometry_frame_coverage', 'n_pressing_engagements',
-                                   'team_out_of_possession_phase_type']].copy()
-    result['defending_phase'] = result.team_out_of_possession_phase_type.fillna('Unknown')
-    result['reset_at_start'] = reset_at_window_start(result, tables, metadata)
-    tracking_groups = {key: group.sort_values('frame') for key, group in
-                       tables['tracking'].groupby(['team_name', 'period'])}
-    distances, coverages = [], []
-    for row in result.itertuples():
-        tracking = tracking_groups.get((row.defending_team, row.period), tables['tracking'].iloc[:0])
-        frames = tracking.frame.to_numpy()
-        window = tracking.iloc[np.searchsorted(frames, row.frame_start):
-                               np.searchsorted(frames, row.frame_end, side='right')]
-        distance, coverage = center_back_distance(window, tables['lineup'], row.defending_team,
-                                                  int(row.frame_end - row.frame_start + 1),
-                                                  row.defensive_structure)
-        distances.append(distance)
-        coverages.append(coverage)
-    result['center_back_distance_m'] = distances
-    result['center_back_frame_coverage'] = coverages
-    for pair in sorted(gaps.line_pair.unique()):
-        number = int(pair.split()[2])
-        part = gaps.loc[gaps.line_pair.eq(pair), WINDOW_KEYS + ['mean_gap_m', 'max_gap_m', 'frame_coverage']]
-        part = part.rename(columns={'mean_gap_m': f'line_gap_{number}_mean_m',
-                                    'max_gap_m': f'line_gap_{number}_max_m',
-                                    'frame_coverage': f'line_gap_{number}_coverage'})
-        result = result.merge(part, on=WINDOW_KEYS, how='left', validate='one_to_one')
-    possession_columns = ['team_id', 'period', 'frame_start', 'frame_end', 'player_id',
-                          'time_start', 'possession_epv_delta_for', 'possession_epv_for_end',
-                          'possession_epv_for_start', 'pass_epv_delta_for', 'pass_reception_epv_for']
-    possessions = tables['events'].loc[tables['events'].event_type.eq('player_possession'),
-                                       [c for c in possession_columns if c in tables['events']]]
-    grouped = dict(tuple(possessions.groupby(['team_id', 'period', 'frame_start', 'frame_end'])))
-    opponent_ids = {metadata['home_team']['name']: metadata['away_team']['id'],
-                    metadata['away_team']['name']: metadata['home_team']['id']}
-    epv, clocks = [], []
-    for row in result.itertuples():
-        event_rows = grouped.get((opponent_ids[row.defending_team], row.period, row.frame_start, row.frame_end), possessions.iloc[:0])
-        epv.append(window_epv_for(event_rows)['total'])
-        clocks.append(str(event_rows.iloc[0].get('time_start', '')) if len(event_rows) else '')
-    result['epv_delta'] = pd.to_numeric(pd.Series(epv, index=result.index), errors='coerce')
-    result['time_start'] = clocks
-    result['defensive_structure'] = result.defensive_structure.fillna('Unlabeled')
-    result['window_id'] = result[WINDOW_KEYS].astype(str).agg('|'.join, axis=1)
-    result['base_structure'] = result.defensive_structure
-    result['defensive_activity'] = np.where(result.n_pressing_engagements.gt(0), 'active', 'passive')
-    result['defensive_structure'] = result.base_structure + '-' + result.defensive_activity
-    result['match_label'] = f"{metadata['date_time'][:10]} · {metadata['home_team']['name']} vs {metadata['away_team']['name']}"
-    if result.window_id.duplicated().any():
-        raise ValueError('Duplicate window identities in feature extraction')
-    return merge_match_windows(result, tables, metadata)
+    cases = build_source_windows(match_id, tables['events'], metadata)
+    if cases.empty:
+        return cases
+    cases['epv_delta'] = cases['epv_danger']
+    cases['reset_at_start'] = reset_at_window_start(cases, tables, metadata)
+    cases['match_label'] = (f"{metadata['date_time'][:10]} · "
+                            f"{metadata['home_team']['name']} vs {metadata['away_team']['name']}")
+    return merge_match_windows(cases, tables, metadata)
 
 
 def consecutive_window_groups(cases, events, phases, metadata):
@@ -208,6 +135,8 @@ def merge_match_windows(cases, tables, metadata):
     from src.defensive_shape import _frame_geometry
     from src.defensive_line_distances import window_line_distances
 
+    if cases.empty:
+        return cases.copy()
     groups = consecutive_window_groups(cases, tables['events'], tables['phases'], metadata)
     records = []
     for group in groups:
@@ -227,9 +156,18 @@ def merge_match_windows(cases, tables, metadata):
     for team, windows in merged.groupby('defending_team'):
         team_tracking = tracking.loc[tracking.team_name.eq(team) & ~tracking.player_id.isin(keepers)]
         geometry = dict(_frame_geometry(team_tracking, windows))
+        periods = {period: rows.sort_values('frame')
+                   for period, rows in team_tracking.groupby('period')}
+        attack_id = next(metadata[side]['id'] for side in ('home_team', 'away_team')
+                         if metadata[side]['name'] != team)
+        possessions = tables['events'].loc[tables['events'].event_type.eq('player_possession')
+                                          & tables['events'].team_id.eq(attack_id)]
+        possession_periods = dict(tuple(possessions.groupby('period')))
         for idx, row in windows.iterrows():
-            window = team_tracking.loc[team_tracking.period.eq(row.period)
-                                       & team_tracking.frame.between(row.frame_start, row.frame_end)]
+            period_tracking = periods.get(row.period, team_tracking.iloc[:0])
+            frames = period_tracking.frame.to_numpy()
+            window = period_tracking.iloc[np.searchsorted(frames, row.frame_start):
+                                          np.searchsorted(frames, row.frame_end, side='right')]
             expected = int(row.frame_end - row.frame_start + 1)
             samples = geometry[row.period].loc[row.frame_start:row.frame_end]
             merged.at[idx, 'compactness_hull_area_m2'] = samples.area.mean()
@@ -243,13 +181,9 @@ def merge_match_windows(cases, tables, metadata):
                 merged.at[idx, f'line_gap_{number}_mean_m'] = pair['mean_gap_m']
                 merged.at[idx, f'line_gap_{number}_max_m'] = pair['max_gap_m']
                 merged.at[idx, f'line_gap_{number}_coverage'] = pair['valid_frames'] / expected
-            attack_id = next(metadata[side]['id'] for side in ('home_team', 'away_team')
-                             if metadata[side]['name'] != team)
-            possessions = tables['events'].loc[tables['events'].event_type.eq('player_possession')
-                                              & tables['events'].period.eq(row.period)
-                                              & tables['events'].team_id.eq(attack_id)]
-            first = possessions.loc[possessions.frame_start.eq(row.frame_start)]
-            last = possessions.loc[possessions.frame_end.eq(row.frame_end)]
+            period_possessions = possession_periods.get(row.period, possessions.iloc[:0])
+            first = period_possessions.loc[period_possessions.frame_start.eq(row.frame_start)]
+            last = period_possessions.loc[period_possessions.frame_end.eq(row.frame_end)]
             heights = pd.to_numeric(pd.Series([
                 first.iloc[0].get('last_defensive_line_height_start') if len(first) else None,
                 last.iloc[-1].get('last_defensive_line_height_end') if len(last) else None,
@@ -281,6 +215,15 @@ def intersection_windows(cases, selections):
         if selection is not None:
             ids &= selection
     return cases.loc[cases.window_id.isin(ids)].copy()
+
+
+def ordered_windows(cases):
+    """Browse highest EPV Danger first, with deterministic ties and missing values last."""
+    cases = cases.copy()
+    cases['epv_danger'] = finite_numeric(cases['epv_danger'] if 'epv_danger' in cases else cases['epv_delta'])
+    return cases.sort_values(['epv_danger', 'match_id', 'period', 'frame_start'],
+                             ascending=[False, True, True, True], na_position='last',
+                             kind='stable').reset_index(drop=True)
 
 
 def strip_figure(cases, column, title, unit):

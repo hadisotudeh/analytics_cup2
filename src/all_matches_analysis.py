@@ -9,7 +9,8 @@ import pandas as pd
 
 from src.defense_animation import window_epv_for
 from src.organized_defense_viewer import formation_label, passing_moments
-from src.streamlit_explorer import cached_match_features, consecutive_window_groups
+from src.cache import cached_match_result
+from src.streamlit_explorer import consecutive_window_groups
 
 
 EVENT_COLUMNS = {
@@ -39,8 +40,8 @@ def analysis_source_version():
                   'organized_defense_viewer.py', 'defense_animation.py'))
 
 
-def build_analysis_windows(match_id, events, phases, metadata):
-    """Match the explorer's labels, activity, EPV and merging without geometry."""
+def build_source_windows(match_id, events, metadata):
+    """Classify source possessions identically for the team and pooled views."""
     possessions = events.loc[events.event_type.eq('player_possession')]
     epv_groups = dict(tuple(possessions.groupby(['team_id', 'period', 'frame_start', 'frame_end'])))
     pressing = events.loc[events.event_type.eq('on_ball_engagement')
@@ -55,28 +56,39 @@ def build_analysis_windows(match_id, events, phases, metadata):
                               & moments.frame_end.ge(moments.frame_start)]
         for (period, start, end), group in moments.groupby(['period', 'frame_start', 'frame_end']):
             first = group.iloc[0]
-            active = False
+            engagement_ids = set()
             for event_id in group.event_id.unique():
                 engagements = linked.get(event_id)
                 if engagements is not None:
-                    active = bool((engagements.period.eq(period) & engagements.team_id.eq(defense_id)
-                                   & engagements.frame_start.le(end) & engagements.frame_end.ge(start)
-                                   & engagements.player_in_possession_id.isin(group.player_id)).any())
-                    if active:
-                        break
+                    qualifying = engagements.loc[
+                        engagements.period.eq(period) & engagements.team_id.eq(defense_id)
+                        & engagements.frame_start.le(end) & engagements.frame_end.ge(start)
+                        & engagements.player_in_possession_id.isin(group.player_id)]
+                    engagement_ids.update(qualifying.event_id)
             formation = formation_label(first.defensive_structure) or 'Unlabeled'
-            activity = 'active' if active else 'passive'
+            activity = 'active' if engagement_ids else 'passive'
             rows.append(dict(match_id=match_id, defending_team=metadata[defense]['name'],
                              period=period, frame_start=start, frame_end=end,
                              base_structure=formation, defensive_activity=activity,
                              defensive_structure=f'{formation}-{activity}',
                              defending_phase=first.team_out_of_possession_phase_type
                              if pd.notna(first.team_out_of_possession_phase_type) else 'Unknown',
+                             n_pressing_engagements=len(engagement_ids),
+                             team_out_of_possession_phase_type=first.team_out_of_possession_phase_type,
+                             time_start=str(epv_groups[attack_id, period, start, end].iloc[0].get('time_start', '')),
                              epv_danger=window_epv_for(epv_groups[attack_id, period, start, end])['total']))
     if not rows:
         return pd.DataFrame(columns=OUTPUT_COLUMNS)
     cases = pd.DataFrame(rows)
     cases['epv_danger'] = pd.to_numeric(cases.epv_danger, errors='coerce')
+    return cases
+
+
+def build_analysis_windows(match_id, events, phases, metadata):
+    """Merge the same source classifications without loading tracking geometry."""
+    cases = build_source_windows(match_id, events, metadata)
+    if cases.empty:
+        return pd.DataFrame(columns=OUTPUT_COLUMNS)
     merged = []
     for group in consecutive_window_groups(cases, events, phases, metadata):
         members = cases.loc[group].sort_values(['frame_start', 'frame_end'])
@@ -95,4 +107,4 @@ def cached_analysis_windows(data_dir, cache_dir, match_id, signature, source_ver
         phases = pd.read_csv(data / f'{match_id}_phases_of_play.csv', usecols=list(PHASE_COLUMNS))
         metadata = json.loads((data / f'{match_id}_meta.json').read_text())
         return build_analysis_windows(match_id, events, phases, metadata)
-    return cached_match_features(cache_dir, match_id, signature, source_version, build)
+    return cached_match_result(cache_dir, match_id, signature, source_version, build)

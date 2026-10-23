@@ -100,9 +100,10 @@ class SkillCorner:
                 return None
             try:
                 birthdate = datetime.strptime(birthday_str, "%Y-%m-%d")
-                return (datetime.today() - birthdate).days // 365
+                return (match_date.year - birthdate.year
+                        - ((match_date.month, match_date.day) < (birthdate.month, birthdate.day)))
             except ValueError:
-                return None  # or a default age if appropriate
+                return None
 
         def remove_accents(text):
             # Normalize to decomposed form, then remove non-ASCII combining marks
@@ -225,7 +226,7 @@ class SkillCorner:
         # Preserve the datetime timestamps produced by pandas' JSON reader.
         for frame_df in (tracking_df, gk_df):
             frame_df["timestamp"] = pd.to_datetime(
-                datetime.today().date().isoformat() + " " + frame_df["timestamp"],
+                match_date.isoformat() + " " + frame_df["timestamp"],
                 format="ISO8601",
             )
         # Parse events

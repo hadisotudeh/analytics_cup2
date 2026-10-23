@@ -1,0 +1,41 @@
+[data-testid="stMainBlockContainer"] {
+    padding: 1rem 1.25rem 1.5rem;
+    max-width: none;
+}
+[data-testid="stHeader"] { background: transparent; }
+.club-heading { display: flex; align-items: center; gap: .8rem; margin: .25rem 0 .6rem; }
+.club-heading img { width: 52px; height: 52px; object-fit: contain; flex-shrink: 0; }
+.club-heading h2 { margin: 0; padding: 0; font-size: 1.6rem; }
+@media (max-width: 640px) {
+    [data-testid="stMainBlockContainer"] { padding: 1rem .75rem 1rem; }
+}
+
+[data-testid="stSidebarHeader"] {
+    position: relative;
+    justify-content: center;
+    padding: 0;
+    min-height: 0;
+}
+[data-testid="stSidebarHeader"] > div:not([data-testid="stSidebarCollapseButton"]),
+[data-testid="stSidebarHeader"] [data-testid="stLogoLink"] {
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    aspect-ratio: 2052 / 663;
+    overflow: hidden;
+}
+[data-testid="stSidebarHeader"] [data-testid="stLogo"] {
+    width: 105.85%;
+    flex-shrink: 0;
+    max-width: none;
+    height: auto;
+    max-height: none;
+    margin: 0;
+    object-fit: contain;
+}
+[data-testid="stSidebarCollapseButton"] {
+    position: absolute;
+    top: .5rem;
+    right: .5rem;
+}

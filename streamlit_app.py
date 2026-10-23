@@ -1,5 +1,4 @@
 """Run with: pipenv run streamlit run streamlit_app.py"""
-from pathlib import Path
 import base64
 from html import escape
 import json
@@ -9,6 +8,9 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from src.data_parser import SkillCorner
+from src.project import ROOT, DATA, LOGOS, EXCLUDED_PHASES, feature_source_version
+from src.animation_viewer import animation_component
+from src.cache import cached_match_result
 from src.defense_animation import animation_html, window_epv_for
 from src.organized_defense_viewer import passing_moments
 from src.parallel_coordinates import parallel_coordinates
@@ -16,17 +18,13 @@ from src import streamlit_explorer
 from src.epv_analysis import structure_association, feature_correlations
 from src.all_matches_analysis import cached_analysis_windows
 from src.streamlit_explorer import (
-    match_catalog, file_signature, build_match_features, cached_match_features, scope_key,
-    intersection_windows, RAW_SUFFIXES,
+    match_catalog, file_signature, build_match_features, scope_key,
+    intersection_windows, ordered_windows, RAW_SUFFIXES,
 )
 
-ROOT = Path(__file__).resolve().parent
-DATA = ROOT / 'data'
-LOGOS = ROOT / 'assets' / 'club_logos'
-SOURCE_VERSION = tuple((ROOT / 'src' / name).stat().st_mtime_ns for name in
-                       ['streamlit_explorer.py', 'defensive_shape.py', 'defensive_line_distances.py',
-                        'defense_animation.py', 'organized_defense_viewer.py', 'passing_features.py',
-                        'data_parser.py'])
+
+
+SOURCE_VERSION = feature_source_version()
 
 
 def ensure_match_data():
@@ -61,12 +59,15 @@ def ensure_match_data():
 
 @st.cache_resource(show_spinner=False, max_entries=2)
 def parsed_match(match_id, signature, parser_version=(ROOT / 'src/data_parser.py').stat().st_mtime_ns):
-    parser = SkillCorner(data_dir=DATA)
-    try:
-        return dict(zip(('metadata', 'lineup', 'tracking', 'events', 'phases', 'goalkeepers', 'ball'),
-                        parser.load(match_id), strict=True))
-    finally:
-        parser.session.close()
+    def build():
+        parser = SkillCorner(data_dir=DATA)
+        try:
+            return dict(zip(('metadata', 'lineup', 'tracking', 'events', 'phases', 'goalkeepers', 'ball'),
+                            parser.load(match_id), strict=True))
+        finally:
+            parser.session.close()
+    return cached_match_result(ROOT / '.cache' / 'parsed_matches', match_id,
+                               signature, parser_version, build)
 
 
 @st.cache_data(show_spinner=False, max_entries=40)
@@ -75,7 +76,7 @@ def match_features(match_id, signature, source_version):
         tables = parsed_match(match_id, signature)
         metadata = json.loads((DATA / f'{match_id}_meta.json').read_text())
         return build_match_features(match_id, tables, metadata)
-    return cached_match_features(ROOT / '.cache' / 'defense_features', match_id,
+    return cached_match_result(ROOT / '.cache' / 'defense_features', match_id,
                                  signature, source_version, build)
 
 
@@ -117,7 +118,7 @@ def classified_windows(match_id, signature, source_version, reset=False):
             windows = windows.loc[streamlit_explorer.reset_at_window_start(
                 windows, parsed_match(match_id, signature), metadata)].copy()
         return windows
-    return cached_match_features(ROOT / '.cache' / ('reset_counts' if reset else 'window_counts'),
+    return cached_match_result(ROOT / '.cache' / ('reset_counts' if reset else 'window_counts'),
                                  match_id, signature, source_version, build)
 
 
@@ -271,6 +272,9 @@ def render_epv_analysis(cases, features=None, activity_filter=False, selection_s
                'EPV Danger sums attacking possession and pass-reception deltas; positive values '
                'mean the opponent gained threat. Missing or non-finite measurements are excluded.')
     st.caption(f'{len(observed):,} of {len(cases):,} windows have usable EPV Danger and structure labels.')
+    st.dataframe(summary.rename(columns={'windows': 'Windows', 'mean': 'Mean EPV Danger',
+                                         'median': 'Median EPV Danger', 'std': 'Std. deviation'}),
+                 width='stretch')
     st.latex(r'\eta^2 = \frac{\sum_g n_g(\bar{x}_g - \bar{x})^2}{\sum_i(x_i - \bar{x})^2}')
     st.caption('Structure association η² is between-formation variation divided by total variation. '
                'Here, xᵢ is a window’s EPV Danger, x̄ is the overall mean, x̄_g is the mean for '
@@ -294,19 +298,6 @@ def render_feature_correlations(cases, features):
 
 def main():
     st.set_page_config(page_title='Defensive Structure Explorer', page_icon='⚽', layout='wide')
-    st.markdown('''<style>
-        [data-testid="stMainBlockContainer"] {
-            padding: 1rem 1.25rem 1.5rem;
-            max-width: none;
-        }
-        [data-testid="stHeader"] { background: transparent; }
-        .club-heading { display: flex; align-items: center; gap: .8rem; margin: .25rem 0 .6rem; }
-        .club-heading img { width: 52px; height: 52px; object-fit: contain; flex-shrink: 0; }
-        .club-heading h2 { margin: 0; padding: 0; font-size: 1.6rem; }
-        @media (max-width: 640px) {
-            [data-testid="stMainBlockContainer"] { padding: 1rem .75rem 1rem; }
-        }
-    </style>''', unsafe_allow_html=True)
     st.markdown('<h1 style="text-align: center;">Defensive Structure Explorer</h1>', unsafe_allow_html=True)
     st.caption('We use the defensive structure labels defined in '
                '<strong style="color: #00c800;">SkillCorner</strong>’s '
@@ -375,14 +366,13 @@ def main():
     if cases.empty:
         st.info('No organized passing windows are available for this team and match selection.')
         st.stop()
-    excluded_phases = {'defending_set_play', 'chaotic', 'defending_transition', 'defending_quick_break'}
-    cases = cases.loc[~cases.defending_phase.isin(excluded_phases)].copy()
+    cases = cases.loc[~cases.defending_phase.isin(EXCLUDED_PHASES)].copy()
     if cases.empty:
         st.info('No organized passing windows remain after excluding set pieces, chaotic phases, and transitions.')
         st.stop()
     moment_panel, plots = st.columns([1, 1.65], gap='small')
     with plots:
-        frequency_heading, phase_filter = st.columns([3, 1], vertical_alignment='center')
+        frequency_heading, phase_filter, zone_filter = st.columns([2, 1, 1.5], vertical_alignment='center')
         frequency_heading.subheader('Defensive structure frequency')
     with phase_filter:
         available_phases = sorted(cases.defending_phase.unique())
@@ -397,7 +387,7 @@ def main():
         phases = available_phases if selected_phase == 'All' else [selected_phase]
     zones = pd.concat([ball_zones(mid, file_signature(DATA, mid)) for mid in match_ids], ignore_index=True)
     cases = attach_ball_zones(cases, zones)
-    with st.sidebar:
+    with zone_filter:
         zone_labels = {
             'reset': 'In Front',
             'third:defensive_third': 'Third · Defensive',
@@ -423,6 +413,7 @@ def main():
         state = 'reset' if 'reset' in zone_choices else 'all'
         third = sorted(choice.split(':', 1)[1] for choice in zone_choices if choice.startswith('third:'))
         channel = sorted(choice.split(':', 1)[1] for choice in zone_choices if choice.startswith('channel:'))
+    with st.sidebar:
         st.button('Clear plot selections', on_click=reset_selections, width='stretch')
     cases = cases.loc[cases.defending_phase.isin(phases)].copy()
     cases = filter_ball_zones(cases, third, channel)
@@ -524,17 +515,18 @@ def main():
             st.info('No windows satisfy all selections. Clear a selection or broaden the sidebar filters.')
             return
         pitch = st.container()
-        selected = selected.sort_values(['epv_delta', 'match_id', 'period', 'frame_start'],
-                                        ascending=[False, True, True, True], na_position='last')
-        selected = selected.reset_index(drop=True)
+        selected = ordered_windows(selected)
         navigation_scope = scope_key([scope, selected.window_id.tolist()])
         navigation_key = f'window_{navigation_scope}'
         if navigation_key not in st.session_state:
             st.session_state[navigation_key] = 0
-        if clicked_window is not None:
+        clicked_key = f'clicked_{navigation_scope}'
+        if clicked_window is not None and clicked_window != st.session_state.get(clicked_key):
             clicked_positions = selected.index[selected.window_id.eq(clicked_window)]
             if len(clicked_positions):
                 st.session_state[navigation_key] = int(clicked_positions[0])
+        st.session_state[clicked_key] = clicked_window
+        current_index = st.session_state[navigation_key]
         row = selected.iloc[st.session_state[navigation_key]]
         playback_start = row.frame_start
         playback_end = row.frame_end
@@ -562,14 +554,23 @@ def main():
                                    window_duration=(row.frame_end - row.frame_start) / 10,
                                    window_epv=window_epv_for(related), organized=True, raw_html=True,
                                    defensive_activity=row.defensive_activity,
-                                   window_bounds=(int(row.frame_start), int(row.frame_end)))
+                                   window_bounds=(int(row.frame_start), int(row.frame_end)),
+                                   example_navigation=(current_index, len(selected)))
         with pitch:
-            st.iframe('<style>html{overflow:hidden}body{margin:0}</style>' + animation,
-                      height='content')
+            result = animation_component()(
+                data={'html': animation}, key=f'animation_{navigation_scope}_{current_index}',
+                on_navigate_change=lambda: None)
+            if result.navigate in (-1, 1):
+                st.session_state[navigation_key] = max(
+                    0, min(len(selected) - 1, current_index + result.navigate))
+                st.rerun()
 
 
 
 if __name__ == '__main__':
+    st.logo(str(ROOT / 'assets' / 'dse-logo.png'), size='large')
+    st.markdown('<style>' + (ROOT / 'assets' / 'app.css').read_text() + '</style>',
+                unsafe_allow_html=True)
     page = st.navigation([
         st.Page(main, title='Team', default=True),
         st.Page('pages/1_All_Matches_Analysis.py', title='Overall',

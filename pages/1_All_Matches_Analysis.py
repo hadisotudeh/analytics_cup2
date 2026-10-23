@@ -6,6 +6,7 @@ import streamlit as st
 from streamlit_app import DATA, analysis_match_features, render_epv_analysis
 from src.streamlit_explorer import match_catalog
 from src.all_matches_analysis import analysis_signature, analysis_source_version
+from src.project import EXCLUDED_PHASES
 
 
 def main():
@@ -30,8 +31,7 @@ def main():
     if cases.empty:
         st.info('No organized defensive windows are available.')
         return
-    excluded = {'defending_set_play', 'chaotic', 'defending_transition', 'defending_quick_break'}
-    cases = cases.loc[~cases.defending_phase.isin(excluded)].copy()
+    cases = cases.loc[~cases.defending_phase.isin(EXCLUDED_PHASES)].copy()
     if cases.empty:
         st.info('No organized defensive windows remain after phase exclusions.')
         return

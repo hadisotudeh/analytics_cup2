@@ -7,9 +7,7 @@ from src.defense_animation import animation_html, window_epv_for
 from src import data_parser
 from pathlib import Path
 
-import ipywidgets as widgets
 import pandas as pd
-from IPython.display import display, clear_output
 
 
 def formation_label(value):
@@ -105,6 +103,7 @@ def ranked_epv_windows(events):
 
 def formation_chart(counts, selected, on_select, match_status="All"):
     """Clickable horizontal bars filter the moment list through widget callbacks."""
+    import ipywidgets as widgets
     total = int(counts.sum())
     rows = [widgets.HTML(
         "<h4 style='margin:0'>Defensive Structure Frequency</h4>"
@@ -150,6 +149,8 @@ def filter_windows_by_gap(events, gaps, metric, comparison, threshold, min_cover
 
 def organized_defense_explorer(match_data, data_dir="data"):
     """Return widgets using existing parsed DataFrames; no downloads or exports."""
+    import ipywidgets as widgets
+    from IPython.display import display, clear_output
     if not match_data:
         raise ValueError("Run the match download/parse cell first.")
     options = []
