@@ -13,7 +13,7 @@ class EPVAnalysisTests(unittest.TestCase):
 import pandas as pd
 import streamlit as st
 from unittest.mock import patch
-from streamlit_app import render_epv_analysis
+from app import render_epv_analysis
 cases = pd.DataFrame({'base_structure': ['4-4-2'] * 3,
     'epv_danger': [.2, None, .1], 'window_id': ['later', 'missing', 'earlier'],
     'match_label': ['Match'] * 3, 'period': [1] * 3, 'frame_start': [20, 30, 10],
@@ -32,7 +32,7 @@ def chart(figure, **kwargs):
             {'customdata': ['earlier'], 'point_index': 1}]}}
         kwargs['on_select']()
         st.session_state['clicked'] = True
-with patch('streamlit_app.st.plotly_chart', side_effect=chart):
+with patch('app.st.plotly_chart', side_effect=chart):
     selected = render_epv_analysis(cases, activity_filter=True, selection_scope='team')
 st.text(str(selected))
 ''').run()
@@ -43,7 +43,7 @@ st.text(str(selected))
         self.assertEqual(app.text[0].value, 'None')
 
     def test_epv_selection_rejects_nonwindow_points_and_stale_ids(self):
-        from streamlit_app import epv_point_window
+        from app import epv_point_window
         self.assertIsNone(epv_point_window({'selection': {'points': [{'x': '4-4-2'}]}}, {'a'}))
         self.assertIsNone(epv_point_window({'selection': {'points': [{'customdata': ['old']}]}}, {'a'}))
         self.assertEqual(epv_point_window({'selection': {'points': [{'customdata': ['a']}]}}, {'a'}), 'a')
@@ -67,7 +67,7 @@ def features(mid, *args):
         'epv_danger': [float(mid), float(mid + 1)]})
 with patch('src.streamlit_explorer.match_catalog', return_value=pd.DataFrame({'match_id': range(20)})), \\
      patch('src.all_matches_analysis.analysis_signature', return_value=()), \\
-     patch('streamlit_app.analysis_match_features', side_effect=features) as loader:
+     patch('app.analysis_match_features', side_effect=features) as loader:
     runpy.run_path(PAGE, run_name='__main__')
     assert [call.args[0] for call in loader.call_args_list] == list(range(20))
 '''.replace('PAGE', repr(str(page)))).run()
@@ -97,17 +97,17 @@ with patch('src.streamlit_explorer.match_catalog', return_value=pd.DataFrame({'m
                 app = AppTest.from_string('''
 import pandas as pd
 from unittest.mock import patch
-import streamlit_app
+import app
 
 cases = pd.DataFrame({'base_structure': ['A'] * 3 + ['B'] * 3,
     'defensive_structure': ['A-passive'] * 3 + ['B-active'] * 3,
     COLUMN: [-.1, 0, .1, .2, .3, .4], 'gap': [1, 2, 3, 4, 5, 6]})
-original = streamlit_app.structure_association
+original = app.structure_association
 def legacy(cases, category):
     observed, summary, eta = original(cases, category)
     return observed.rename(columns={'epv_danger': 'epv_delta'}), summary, eta
-with patch.object(streamlit_app, 'structure_association', legacy if LEGACY else original):
-    streamlit_app.render_epv_analysis(cases, [('gap', 'Line gap', 'm')])
+with patch.object(app, 'structure_association', legacy if LEGACY else original):
+    app.render_epv_analysis(cases, [('gap', 'Line gap', 'm')])
 '''.replace('COLUMN', repr(column)).replace('LEGACY', repr(legacy_helper))).run()
                 self.assertFalse(app.exception)
                 self.assertEqual(len(app.dataframe), 2)

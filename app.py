@@ -1,4 +1,4 @@
-"""Run with: pipenv run streamlit run streamlit_app.py"""
+"""Run with: pipenv run streamlit run app.py"""
 import base64
 from html import escape
 import json

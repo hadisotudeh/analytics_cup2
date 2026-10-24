@@ -1,68 +1,100 @@
-# Defensive Structure Explorer (DSE)
+# SkillCorner X PySport Analytics Cup 2.0
 
-**Same Shape, Different Risk — why do organised defences still allow dangerous progression?**
+This repository contains [Hadi Sotudeh](https://www.linkedin.com/in/hadisotudeh) and [Mats van Eijk](https://www.linkedin.com/in/matsvaneijk)'s submission for the SkillCorner X PySport Analytics Cup 2.0. It explores how tracking and contextual data can help us understand defensive positioning in football.
 
-By Hadi Sotudeh · Analytics Cup 2.0 · Football: Defensive Positioning
+## Defensive Structure Explorer (DSE)
 
-Two defensive situations can both be labelled 4-4-2 while allowing very different opportunities. DSE connects defensive spacing, attacking EPV Danger and animated tracking examples so analysts can investigate those differences. It provides descriptive comparisons and inspectable examples; it does not establish that formations cause changes in risk.
+### Introduction
 
-## Run the app
+Formations have long shaped how coaches and analysts describe football, as Sean Dyche discusses in his Coaches' Voice interview [[1]](#ref-1). Identifying formations manually can be time-consuming and subjective, motivating research into automated methods [[2]](#ref-2).
 
-Install Python 3.14 and Pipenv, then run from the repository root:
+Analysts may describe a team's formation through isolated moments, its most common arrangement, or its shape out of possession, as René Marić discusses [[3]](#ref-3). We focus on defensive moments, combining SkillCorner's tracking data, defensive structure labels, and Expected Possession Value (EPV) model [[4]](#ref-4).
 
-```bash
-pipenv sync
-pipenv run streamlit run streamlit_app.py
-```
+### Data
 
-The first Team-page visit downloads missing SkillCorner files into `data/`. Internet access and several minutes are needed for the large tracking files. Downloads are atomic and existing files are reused. Interrupted downloads can be retried in the app.
+The project uses tracking data, dynamic events, phases of play, and match metadata from 20 matches in Australia's 2024/25 A-League season, available through [SkillCorner Open Data](https://github.com/SkillCorner/opendata).
 
-Parsed tables and computed features are cached in `.cache/` across restarts. Changes to input files or relevant source code invalidate their caches. Only two parsed matches are retained in the app's memory cache. Raw data and generated caches are excluded from Git.
+### Method
 
-To prepare feature caches before a demonstration, after downloading the data:
+SkillCorner flags moments when the defending team is organized (`organised_defense=True`) and assigns a defensive structure label, such as 4-4-2 or 5-3-2. These labels use predefined formation templates described in its Dynamic Events documentation [[6]](#ref-6).
 
-```bash
-pipenv run python -m scripts.build_defensive_features
-# Or prepare one match:
-pipenv run python -m scripts.build_defensive_features 1874553
-```
+We combine these labels with tracking data to describe defensive spacing and examine how structures relate to EPV Danger, our measure of changes in attacking threat.
 
-## Explore the data
+### Results
 
-**Team:** choose a defending team and matches in the sidebar. Phase of Play and Ball Zone sit above the frequency chart. Ball-zone options combine thirds and lateral channels; “In Front” requires all eleven defenders at or behind the ball at the window start. Set plays, chaotic phases, transitions and quick breaks are excluded.
+The Defensive Structure Explorer (DSE) provides two views: **Team** and **Overall**.
 
-Select formation/activity bars to filter windows. Brush axes in the parallel-coordinates chart to combine spacing constraints; click a line or EPV point to display its animation. Clear Plot Selections resets linked plot selections. Previous and Next, beside Play, browse matching windows from highest EPV Danger to lowest, with missing measurements last. The animation includes defensive groups, spacing, possession, runs, passing options, engagements, camera footprint and MP4 export.
+![Defensive Structure Explorer demonstration](figs/demo.gif)
 
-**Overall:** pools both defending teams across all complete local matches, independently of Team-page selections. It shows formation frequencies, EPV distributions, summaries and descriptive structure association. Its data preparation reads events and phases without loading tracking geometry.
+**Team page**
 
-## Data and method
+On first use, the app downloads missing SkillCorner files into `data/`. This requires internet access and may take several minutes because tracking files are large.
 
-The project uses SkillCorner's Australia A-League 2024/25 tracking, dynamic events, phases and match metadata from [SkillCorner Open Data](https://github.com/SkillCorner/opendata). The supplied sample contains 20 matches. No external video or match data is needed; SkillCorner data retains its own terms.
+The **Organized %** metric shows how often the selected defending team was organized. The frequency plot shows its most common defensive structures, split into active and passive moments. Active moments contain recorded pressing activity; passive moments do not.
 
-The provider's `organised_defense` flag identifies structured situations, not defensive effectiveness. Formation labels describe dynamic arrangements around passing possessions. Missing organisation or line-break labels are not counted as successful prevention.
+Selecting a structure displays its defensive windows, ordered from highest to lowest EPV Danger. Positive values indicate increased attacking threat. The pitch animation shows each window alongside spacing, possession, runs, passing options, engagements, and the camera footprint. Animations can also be exported as MP4 files.
 
-Consecutive passing windows with the same formation and active/passive status within the same continuous provider phase are merged before filtering. Changes of possession, omitted windows and missing phase coverage break runs. Each merged window receives equal weight. Frequency-chart counts refer to merged windows; the source-window metrics retain their original unit.
+SkillCorner supplies formation labels without assigning players to individual lines. We infer those assignments from the defending outfield players' average positions within each window. Red lines connect the same players throughout the animation.
 
-For each merged interval, average each outfield defender's available coordinates, sort by depth from the defending goal, and partition using the formation counts. Membership stays fixed during playback. Single-player groups count as lines in spacing calculations. Incompatible player counts produce no inferred grouping.
+Because two windows labelled 4-4-2 can have different spatial characteristics, the parallel coordinates plot compares four features:
 
-Measurements are:
+- **Line gap:** mean absolute separation along the pitch's length between adjacent inferred lines.
+- **Compactness:** mean convex-hull area occupied by located outfield defenders across frames.
+- **Center-back distance:** mean straight-line distance between the two most central players in the deepest inferred line.
+- **Line height:** mean of the recorded defensive line heights at the start and end of the window.
 
-- **Line gap:** mean absolute longitudinal separation between adjacent inferred groups, using frames with complete coordinates for both groups.
-- **Compactness:** mean convex-hull area over frames with ten located outfield defenders.
-- **Center-back distance:** mean straight-line distance between the two most central members of the deepest inferred group.
-- **Line height:** mean of supplied start/end values, requiring both endpoints.
-- **EPV Danger:** summed attacking possession and pass-reception deltas over the source possessions. Positive values indicate increased attacking threat. Missing components remain missing.
+**Overall**
 
-Active windows contain a linked pressing, counter-press or recovery-press engagement matching team, carrier, period and interval. Structure association η² describes between-formation variation relative to total EPV variation. Missing and non-finite EPV measurements are excluded from that analysis.
+This page summarizes both defending teams across all 20 matches, independently of Team-page selections. It shows defensive structure frequencies and their relationship with EPV Danger.
 
-## Validation and limitations
+![Defensive structure frequencies across all matches](figs/overall.jpg)
 
-```bash
-pipenv run python -m unittest discover -s tests -v
-```
+The most common out-of-possession structure is 4-4-2. Its prominence provides context for Dyche's discussion of the formation [[1]](#ref-1).
 
-Tests cover merging barriers, activity classification, geometry, missing values, cache reuse/invalidation, navigation ordering and EPV page interactions. In a local benchmark on match 1874553, extraction fell from 32.83s to 17.81s with identical values across 379 windows and 33 columns. Timings depend on hardware and cache state.
+We use structure association **η²** to describe the share of EPV Danger variation associated with differences between structure groups. The observed association is small in this dataset. This is a descriptive result, not a test of statistical significance or evidence that formation choice has no effect. Formation matchups remain a tactical consideration, as illustrated by Marcelo Bielsa's discussion [[5]](#ref-5), and warrant further study with a larger dataset.
 
-Full-window averages and retrospectively assigned labels support exploration rather than live prediction. Tracking gaps, substitutions and ambiguous depth ordering affect inferred groups. EPV is a model estimate, not an observed goal outcome. The sample does not support causal claims or broad team rankings.
+### Conclusion
 
-`submission.ipynb` retains the optional notebook viewer; it loads parsed matches into memory and needs more RAM than the app. Code is licensed under [MIT](LICENSE). Before competition upload, the author still needs to supply the entrant-presented pitch video and verify the final submission requirements.
+DSE connects defensive structure labels with tracking data and EPV Danger. It gives coaching staff a way to find defensive moments, inspect player spacing, and compare situations that share the same formation label. These comparisons can support video review and further tactical analysis.
+
+### Limitations
+
+The sample covers only 20 matches, which limits how broadly the findings can be applied. Template-based labels may also simplify unusual defensive arrangements.
+
+For example, Tottenham Hotspur's extreme high line against Chelsea on November 6, 2023, illustrates a shape that may be difficult to represent with conventional formation templates [[7]](#ref-7). Such cases require visual review alongside the assigned labels.
+
+## How to Run the Code
+
+1. **Prerequisites**
+
+   Install Python **3.14** (as specified in `Pipfile`) and `pip`.
+
+2. **Install Pipenv**
+
+   ```bash
+   pip install pipenv
+   ```
+
+3. **Set up the environment**
+
+   From the project root, run:
+
+   ```bash
+   pipenv install
+   ```
+
+4. **Open the Streamlit App**
+
+   ```bash
+   pipenv run streamlit run app.py
+   ```
+
+### References
+
+1. <a id="ref-1"></a>Dyche, Sean. (2023). [Key principles of the 4-4-2 formation and how he used it at Burnley — Masterclass](https://www.youtube.com/watch?v=o3YY7PY-IH0). The Coaches' Voice. Video. Accessed October 24, 2026.
+2. <a id="ref-2"></a>Sotudeh, Hadi. (2026). [Identification of Team Tactical Formations and Player Positions in Association Football](https://www.research-collection.ethz.ch/entities/publication/82c334dc-0a23-478d-a47a-416ab5414d67). Doctoral thesis, ETH Zürich. Accessed October 24, 2026.
+3. <a id="ref-3"></a>Marić, René. (2021). [Discussion of formation analysis](https://x.com/ReneMaric/status/1449703498598203394). X (formerly Twitter), October 17. Social media post. Accessed October 24, 2026.
+4. <a id="ref-4"></a>Passarotti, Luca. (2026). [Introducing SkillCorner's Expected Possession Value (EPV)](https://skillcorner.com/articles/introducing-skillcorners-expected-possession-value-epv). SkillCorner, August 7. Accessed October 24, 2026.
+5. <a id="ref-5"></a>Bielsa, Marcelo (speaker). (2025). [Discussion of formation matchups](https://www.youtube.com/watch?v=iOBmhJyKlq0). YouTube. Video. Accessed October 24, 2026.
+6. <a id="ref-6"></a>SkillCorner. (2025). [Dynamic Events CSV Specifications](https://26560301.fs1.hubspotusercontent-eu1.net/hubfs/26560301/Guides/Dynamic%20Events/20250216%20-%20Dynamic%20Events%20CSV%20Specifications.pdf). February 16, p. 12. Accessed October 24, 2026.
+7. <a id="ref-7"></a>Muller, John. (2023). [Tottenham’s high line was mad, misguided — and so much fun](https://www.nytimes.com/athletic/5039030/2023/11/07/tottenham-high-line-ange-postecoglou/). The Athletic, November 7. Accessed October 24, 2026.

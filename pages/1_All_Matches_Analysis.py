@@ -3,7 +3,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from streamlit_app import DATA, analysis_match_features, render_epv_analysis
+from app import DATA, analysis_match_features, render_epv_analysis
 from src.streamlit_explorer import match_catalog
 from src.all_matches_analysis import analysis_signature, analysis_source_version
 from src.project import EXCLUDED_PHASES

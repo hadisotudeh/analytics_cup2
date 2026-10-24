@@ -11,7 +11,7 @@ from src.streamlit_explorer import (
 )
 
 
-from streamlit_app import selected_structure_window_ids, attach_ball_zones, filter_ball_zones
+from app import selected_structure_window_ids, attach_ball_zones, filter_ball_zones
 from src.cache import cached_match_result
 
 
