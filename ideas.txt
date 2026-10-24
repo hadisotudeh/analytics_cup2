@@ -1,6 +1,7 @@
-Here I list some ideas and TO DOs:
+Here I list some ideas we may explore:
 
-1. Host the app online (streamlit or Azure/student)
-2. Explore other EPV varaitions
-3. How to make the app more useful such as the computed features part
-...
+1. Explore other EPV varaitions
+2. How to make the app more useful when it comes to the computed features
+3. Assign Zonal/Man marking in defensvie structures
+4. Speed up the app
+5. Host the app online (streamlit or Azure/student)
