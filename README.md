@@ -6,7 +6,7 @@ This repository contains [Hadi Sotudeh](https://www.linkedin.com/in/hadisotudeh)
 
 ### Introduction
 
-Formations have long shaped how coaches and analysts describe football, as Sean Dyche discusses in his Coaches' Voice interview [[1]](#ref-1). Since formations are central to opposition analysis, and manual identification is both time-consuming and subjective, considerable research has focused on developing automated detection methods over the past decades [[2]](#ref-2).
+Formations have long shaped how coaches and analysts describe football, as Sean Dyche discusses in his Coaches' Voice interview [[1]](#ref-1). Since formations are central to opposition analysis and manual identification is both time-consuming and subjective, considerable research has focused on developing automated detection methods over the past decades [[2]](#ref-2).
 
 Analysts may describe a team's formation through isolated moments most frequent arrangement, or out-of-possession shapes, as discussed by René Marić (current FC Bayern Assistant Coach) [[3]](#ref-3). In this project, we follow the latter approach by combining SkillCorner's tracking data, defensive structure labels, and their Expected Possession Value (EPV) model [[4]](#ref-4).
 
