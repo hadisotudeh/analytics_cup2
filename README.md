@@ -6,15 +6,15 @@ This repository contains [Hadi Sotudeh](https://www.linkedin.com/in/hadisotudeh)
 
 ### Introduction
 
-Formations have long shaped how coaches and analysts describe football, as Sean Dyche discusses in his Coaches' Voice interview [[1]](#ref-1). Since formations are central to opposition analysis and manual identification is both time-consuming and subjective, considerable research has focused on developing automated detection methods over the past decades [[2]](#ref-2).
-
-Analysts may describe a team's formation through isolated moments most frequent arrangement, or out-of-possession shapes, as discussed by René Marić (current FC Bayern Assistant Coach) [[3]](#ref-3). In this project, we follow the latter approach by combining SkillCorner's tracking data, defensive structure labels, and their Expected Possession Value (EPV) model [[4]](#ref-4).
-
 > “You need to create a formation for defending where everybody knows what to do, and for
 > offensive things you need to find a formation where they really are in their best area on the
 > pitch. And we can do that in different ways, obviously.”
 >
-> — Jürgen Klopp [[8]](#ref-8)
+> — Jürgen Klopp [[1]](#ref-1)
+
+Formations have long shaped how coaches and analysts describe football, as Sean Dyche discusses in his Coaches' Voice interview [[2]](#ref-2). Since formations are central to opposition analysis and manual identification is both time-consuming and subjective, considerable research has focused on developing automated detection methods over the past decades [[3]](#ref-3).
+
+Analysts may describe a team's formation through isolated moments most frequent arrangement, or out-of-possession shapes, as discussed by René Marić (current FC Bayern Assistant Coach) [[4]](#ref-4). In this project, we follow the latter approach by combining SkillCorner's tracking data, defensive structure labels, and their Expected Possession Value (EPV) model [[5]](#ref-5).
 
 ### Data
 
@@ -55,9 +55,9 @@ This page summarizes both defending teams across all 20 matches, independently o
 
 ![Defensive structure frequency and EPV Danger distribution across all matches](figs/overall.jpg)
 
-The most common out-of-possession structure was the 4-4-2, as expected, given its reputation for being easy for players to implement and its traditional status in football [[1]](#ref-1). The next most frequent structures were the 4-2-4, 5-4-1, and 4-2-3-1.
+The most common out-of-possession structure was the 4-4-2, as expected, given its reputation for being easy for players to implement and its traditional status in football [[2]](#ref-2). The next most frequent structures were the 4-2-4, 5-4-1, and 4-2-3-1.
 
-We use structure association **η²** to measure the proportion of EPV variance attributable to differences between structure groups. Although the observed association is small in this dataset, formation matchups remain a relevant tactical consideration, as demonstrated by Marcelo Bielsa's presentation [[5]](#ref-5). Therefore, further research using larger datasets is required.
+We use structure association **η²** to measure the proportion of EPV variance attributable to differences between structure groups. Although the observed association is small in this dataset, formation matchups remain a relevant tactical consideration, as demonstrated by Marcelo Bielsa's presentation [[7]](#ref-7). Therefore, further research using larger datasets is required.
 
 ### Conclusion
 
@@ -65,13 +65,13 @@ DSE connects SkillCorner's defensive structure labels with tracking data and EPV
 
 > “For every game, I might spend 12 hours just on the video.”
 >
-> — Unai Emery [[9]](#ref-9)
+> — Unai Emery [[8]](#ref-8)
 
 ### Limitations
 
 The sample covers only 20 matches, which limits how broadly the findings can be applied. Template-based labels may also simplify unusual defensive arrangements.
 
-For example, Tottenham Hotspur's famous high line under Ange Postecoglou against Chelsea on November 6, 2023, illustrates a shape that may be difficult to represent with conventional templates [[7]](#ref-7). Such cases require visual validation alongside assigned labels to reduce potential noise.
+For example, Tottenham Hotspur's famous high line under Ange Postecoglou against Chelsea on November 6, 2023, illustrates a shape that may be difficult to represent with conventional templates [[9]](#ref-9). Such cases require visual validation alongside assigned labels to reduce potential noise.
 
 ## How to Run the Code
 
@@ -101,12 +101,12 @@ For example, Tottenham Hotspur's famous high line under Ange Postecoglou against
 
 ### References
 
-1. <a id="ref-1"></a>Dyche, Sean. (2023). [Key principles of the 4-4-2 formation and how he used it at Burnley — Masterclass](https://www.youtube.com/watch?v=o3YY7PY-IH0). The Coaches' Voice. Video. Accessed October 24, 2026.
-2. <a id="ref-2"></a>Sotudeh, Hadi. (2026). [Identification of Team Tactical Formations and Player Positions in Association Football](https://www.research-collection.ethz.ch/entities/publication/82c334dc-0a23-478d-a47a-416ab5414d67). Doctoral thesis, ETH Zürich. Accessed October 24, 2026.
-3. <a id="ref-3"></a>Marić, René. (2021). [Discussion of formation analysis](https://x.com/ReneMaric/status/1449703498598203394). X (formerly Twitter), October 17. Social media post. Accessed October 24, 2026.
-4. <a id="ref-4"></a>Passarotti, Luca. (2026). [Introducing SkillCorner's Expected Possession Value (EPV)](https://skillcorner.com/articles/introducing-skillcorners-expected-possession-value-epv). SkillCorner, August 7. Accessed October 24, 2026.
-5. <a id="ref-5"></a>Bielsa, Marcelo (speaker). (2025). [Discussion of formation matchups](https://www.youtube.com/watch?v=iOBmhJyKlq0). YouTube. Video. Accessed October 24, 2026.
+1. <a id="ref-1"></a>Liverpool FC. (n.d.). [Klopp on tactics and flexibility](https://www.liverpoolfc.com/news/323472-klopp-liverpool-fc-tactics-flexibility). Liverpool FC. Accessed October 24, 2026.
+2. <a id="ref-2"></a>Dyche, Sean. (2023). [Key principles of the 4-4-2 formation and how he used it at Burnley — Masterclass](https://www.youtube.com/watch?v=o3YY7PY-IH0). The Coaches' Voice. Video. Accessed October 24, 2026.
+3. <a id="ref-3"></a>Sotudeh, Hadi. (2026). [Identification of Team Tactical Formations and Player Positions in Association Football](https://www.research-collection.ethz.ch/entities/publication/82c334dc-0a23-478d-a47a-416ab5414d67). Doctoral thesis, ETH Zürich. Accessed October 24, 2026.
+4. <a id="ref-4"></a>Marić, René. (2021). [Discussion of formation analysis](https://x.com/ReneMaric/status/1449703498598203394). X (formerly Twitter), October 17. Social media post. Accessed October 24, 2026.
+5. <a id="ref-5"></a>Passarotti, Luca. (2026). [Introducing SkillCorner's Expected Possession Value (EPV)](https://skillcorner.com/articles/introducing-skillcorners-expected-possession-value-epv). SkillCorner, August 7. Accessed October 24, 2026.
 6. <a id="ref-6"></a>SkillCorner. (2025). [Dynamic Events CSV Specifications](https://26560301.fs1.hubspotusercontent-eu1.net/hubfs/26560301/Guides/Dynamic%20Events/20250216%20-%20Dynamic%20Events%20CSV%20Specifications.pdf). February 16, p. 12. Accessed October 24, 2026.
-7. <a id="ref-7"></a>Muller, John. (2023). [Tottenham’s high line was mad, misguided — and so much fun](https://www.nytimes.com/athletic/5039030/2023/11/07/tottenham-high-line-ange-postecoglou/). The Athletic, November 7. Accessed October 24, 2026.
-8. <a id="ref-8"></a>Liverpool FC. (n.d.). [Klopp on tactics and flexibility](https://www.liverpoolfc.com/news/323472-klopp-liverpool-fc-tactics-flexibility). Liverpool FC. Accessed October 24, 2026.
-9. <a id="ref-9"></a>Walker, Joseph. (2016). [What makes new Paris coach Unai Emery special?](https://www.uefa.com/uefachampionsleague/news/0250-0c511212f0bb-b5ed2469a8c1-1000--what-makes-new-paris-coach-unai-emery-special). UEFA, June 28. Accessed October 24, 2026.
+7. <a id="ref-7"></a>Bielsa, Marcelo (speaker). (2025). [Discussion of formation matchups](https://www.youtube.com/watch?v=iOBmhJyKlq0). YouTube. Video. Accessed October 24, 2026.
+8. <a id="ref-8"></a>Walker, Joseph. (2016). [What makes new Paris coach Unai Emery special?](https://www.uefa.com/uefachampionsleague/news/0250-0c511212f0bb-b5ed2469a8c1-1000--what-makes-new-paris-coach-unai-emery-special). UEFA, June 28. Accessed October 24, 2026.
+9. <a id="ref-9"></a>Muller, John. (2023). [Tottenham’s high line was mad, misguided — and so much fun](https://www.nytimes.com/athletic/5039030/2023/11/07/tottenham-high-line-ange-postecoglou/). The Athletic, November 7. Accessed October 24, 2026.
