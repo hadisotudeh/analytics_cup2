@@ -199,16 +199,6 @@ def scope_key(values):
     return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()[:16]
 
 
-def selected_window_ids(event):
-    """None means no filter; an empty box/lasso means an active empty selection."""
-    selection = event.get('selection', {})
-    points = selection.get('points', [])
-    active = bool(points or selection.get('box') or selection.get('lasso'))
-    if not active:
-        return None
-    return {str(point['customdata'][0]) for point in points if point.get('customdata')}
-
-
 def intersection_windows(cases, selections):
     ids = set(cases.window_id)
     for selection in selections:
@@ -224,29 +214,3 @@ def ordered_windows(cases):
     return cases.sort_values(['epv_danger', 'match_id', 'period', 'frame_start'],
                              ascending=[False, True, True, True], na_position='last',
                              kind='stable').reset_index(drop=True)
-
-
-def strip_figure(cases, column, title, unit):
-    """One dot per window, with stable vertical jitter and horizontal brushing."""
-    import plotly.graph_objects as go
-    observed = cases.loc[np.isfinite(pd.to_numeric(cases[column], errors='coerce'))].copy()
-    jitter = observed.window_id.map(lambda key: int(hashlib.sha256(key.encode()).hexdigest()[:8], 16) / 0xffffffff - .5)
-    figure = go.Figure(go.Scatter(
-        x=observed[column].tolist(), y=jitter.mul(.6).tolist(), mode='markers',
-        marker=dict(size=7, color='#2563eb', opacity=.65),
-        customdata=observed[['window_id', 'match_label', 'defensive_structure', 'period', 'frame_start', 'frame_end']].values.tolist(),
-        hovertemplate=(f'%{{x:.2f}} {unit}<br>%{{customdata[1]}}<br>'
-                       'Structure %{customdata[2]} · Period %{customdata[3]}<br>'
-                       'Frames %{customdata[4]}–%{customdata[5]}<extra></extra>'),
-        selected=dict(marker=dict(color='#1d4ed8', opacity=1)),
-        unselected=dict(marker=dict(opacity=.12)),
-    ))
-    figure.update_layout(
-        title=dict(text=f'{title} · {len(observed):,} windows', font=dict(size=15)),
-        height=185, margin=dict(l=15, r=15, t=38, b=38),
-        dragmode='select', selectdirection='h', clickmode='event+select',
-        xaxis=dict(title=dict(text=unit), zeroline=False),
-        yaxis=dict(visible=False, range=[-.5, .5], fixedrange=True),
-        plot_bgcolor='#f8fafc', paper_bgcolor='rgba(0,0,0,0)', showlegend=False,
-    )
-    return figure, observed

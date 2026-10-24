@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 
 from src.streamlit_explorer import (
-    selected_window_ids, intersection_windows, match_catalog, strip_figure, center_back_distance,
+    intersection_windows, match_catalog, center_back_distance,
     reset_at_window_start, ordered_windows,
 )
 
@@ -168,13 +168,7 @@ class StreamlitExplorerTests(unittest.TestCase):
                                'y': [-2., 3., 15., 0., 1.]})
         self.assertEqual(center_back_distance(window, lineup, 'A', 1, '3-2'), (5., 1.))
 
-    def test_no_selection_differs_from_empty_brush(self):
-        self.assertIsNone(selected_window_ids({'selection': {'points': [], 'box': [], 'lasso': []}}))
-        self.assertEqual(selected_window_ids({'selection': {'points': [], 'box': [{'x': [10, 12]}]}}), set())
-
-    def test_selections_use_window_identity_and_intersection(self):
-        event = {'selection': {'points': [{'customdata': ['a', 'match label']}, {'customdata': ['b', 'match label']}]}}
-        self.assertEqual(selected_window_ids(event), {'a', 'b'})
+    def test_selections_intersect_window_identities(self):
         cases = pd.DataFrame({'window_id': ['a', 'b', 'c']})
         self.assertEqual(intersection_windows(cases, [{'a', 'b'}, {'b', 'c'}]).window_id.tolist(), ['b'])
         self.assertEqual(intersection_windows(cases, [None]).window_id.tolist(), ['a', 'b', 'c'])
@@ -189,19 +183,6 @@ class StreamlitExplorerTests(unittest.TestCase):
             for suffix in ['tracking.jsonl', 'dynamic_events.csv', 'phases_of_play.csv']:
                 (root / f'1_{suffix}').write_text('cached')
             self.assertEqual(match_catalog(root).match_id.tolist(), [1])
-
-    def test_strip_retains_identity_and_excludes_missing_values(self):
-        cases = pd.DataFrame({'window_id': ['a', 'b', 'c'], 'match_label': ['M'] * 3,
-                              'defensive_structure': ['4-4-2'] * 3, 'period': [1] * 3,
-                              'frame_start': [10, 20, 30], 'frame_end': [12, 22, 32],
-                              'feature': [14., np.nan, 20.]})
-        figure, observed = strip_figure(cases, 'feature', 'Feature', 'm')
-        self.assertEqual(observed.window_id.tolist(), ['a', 'c'])
-        self.assertEqual([row[0] for row in figure.data[0].customdata], ['a', 'c'])
-        self.assertEqual(figure.layout.selectdirection, 'h')
-        second, _ = strip_figure(cases.iloc[::-1], 'feature', 'Feature', 'm')
-        self.assertEqual(list(figure.data[0].y), list(second.data[0].y)[::-1])
-
 
 if __name__ == '__main__':
     unittest.main()

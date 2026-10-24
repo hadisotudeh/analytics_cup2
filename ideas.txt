@@ -1,0 +1,6 @@
+Here I list some ideas and TO DOs:
+
+1. Host the app online (streamlit or Azure/student)
+2. Explore other EPV varaitions
+3. How to make the app more useful such as the computed features part
+...
