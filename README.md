@@ -53,7 +53,7 @@ Because two windows labelled 4-4-2 can have different spatial characteristics, t
 
 This page summarizes both defending teams across all 20 matches, independently of Team-page selections. It shows defensive structure frequencies and their relationship with EPV.
 
-![Defensive structure frequencies across all matches](figs/overall.jpg)
+![Defensive structure frequency and EPV Danger distribution across all matches](figs/overall.jpg)
 
 The most common out-of-possession structure was the 4-4-2, as expected, given its reputation for being easy for players to implement and its traditional status in football [[1]](#ref-1). The next most frequent structures were the 4-2-4, 5-4-1, and 4-2-3-1.
 
