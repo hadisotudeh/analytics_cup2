@@ -24,13 +24,15 @@ The project uses tracking data, dynamic events, phases of play, and match metada
 
 SkillCorner flags moments when the defending team is organized (`organised_defense=True`) and assigns a defensive structure label, such as 4-4-2 or 5-3-2. These labels come from predefined templates described in their Dynamic Events documentation [[6]](#ref-6).
 
-We combine these labels with tracking data to describe defensive spacing and examine how structures relate to change in EPV against the defending team.
+We combine these labels with tracking data to describe defensive spacing and examine how structures relate to change in EPV against the defending team. We consider this a more direct measure of defensive success than proxy metrics such as allowed off-ball runs or passing options.
 
 ### Results
 
 The outcome of this project is the Defensive Structure Explorer (DSE), a [Streamlit App](https://streamlit.io) shown in the following Figure, which provides two views: **Team** and **Overall**.
 
 ![Defensive Structure Explorer demonstration](figs/demo.gif)
+
+*Figure 1. Demonstration of the Defensive Structure Explorer app.*
 
 **Team page**
 
@@ -53,11 +55,13 @@ Because two windows labelled 4-4-2 can have different spatial characteristics, t
 
 This page summarizes both defending teams across all 20 matches, independently of Team-page selections. It shows defensive structure frequencies and their relationship with EPV.
 
-![Defensive structure frequency and EPV Danger distribution across all matches](figs/overall.jpg)
+![Defensive structure frequency across all matches](figs/overall_frequency.jpg)
+
+*Figure 2. Defensive structure frequency across all 20 matches, split into active (pressing recorded) and passive (no pressing recorded) defensive windows.*
 
 The most common out-of-possession structure was the 4-4-2, as expected, given its reputation for being easy for players to implement and its traditional status in football [[2]](#ref-2). The next most frequent structures were the 4-2-4, 5-4-1, and 4-2-3-1.
 
-We use structure association **η²** to measure the proportion of EPV variance attributable to differences between structure groups. Although the observed association is small in this dataset, formation matchups remain a relevant tactical consideration, as demonstrated by Marcelo Bielsa's presentation [[7]](#ref-7). Therefore, further research using larger datasets is required.
+We use structure association **η²** to quantify the proportion of EPV variance explained by differences between structure groups. Surprisingly, the observed association is small (see [figs/overall_distribution](figs/overall_distribution.jpg)), indicating that structure groups explain little of the variation in EPV. This contrasts with coaching theories on formation matchups, such as those presented by Marcelo Bielsa [[7]](#ref-7), and highlights the need for further research using larger datasets.
 
 ### Conclusion
 
@@ -77,7 +81,7 @@ For example, Tottenham Hotspur's famous high line under Ange Postecoglou against
 
 1. **Prerequisites**
 
-   Install Python **3.14** (as specified in `Pipfile`) and `pip`.
+   Install Python **3.14**
 
 2. **Install Pipenv**
 

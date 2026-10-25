@@ -2,6 +2,7 @@ Here I list some ideas we may explore:
 
 1. Explore other EPV varaitions
 2. How to make the app more useful when it comes to the computed features
-3. Assign Zonal/Man marking in defensvie structures
-4. Speed up the app
-5. Host the app online (streamlit or Azure/student)
+3. I did explore before: whether the features can distinguish the defensive structures from each other or not (What I found was no, they can't)
+4. Assign Zonal/Man marking in defensvie structures
+5. Speed up the app
+6. Host the app online (streamlit or Azure/student) and link it in README
