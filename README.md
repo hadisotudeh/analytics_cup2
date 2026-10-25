@@ -65,7 +65,7 @@ We use structure association **η²** to quantify the proportion of EPV variance
 
 ### Conclusion
 
-DSE connects SkillCorner's defensive structure labels with tracking data and EPV. It gives coaching staff a way to find defensive moments, inspect player spacing, and compare situations that share the same formation label. These comparisons can support video review and further tactical analysis.
+To our knowledge, this is the first public work using SkillCorner's defensive structure labels. The Defensive Structure Explorer (DSE) combines these labels with tracking data and EPV, enabling coaching staff to identify defensive moments, analyze player spacing, and compare situations with similar structures to support video review and tactical analysis.
 
 > “For every game, I might spend 12 hours just on the video.”
 >
