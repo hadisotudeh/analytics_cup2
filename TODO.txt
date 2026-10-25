@@ -1,9 +1,9 @@
 Here I list some ideas we may explore:
 
-1. Explore other EPV varaitions
+1. Explore other EPV varaitions: right now, we use delta in EPV against (from start to end of the window)
 2. How to make the app more useful when it comes to the computed features
 3. I did explore before: whether the features can distinguish the defensive structures from each other or not (What I found was no, they can't)
-4. Assign Zonal/Man marking in defensvie structures
+4. Assign Zonal/Man marking in defensvie structures: right now, we have active and psasive based on presence of pressing action.
 5. Speed up the app
 6. Host the app online (streamlit or Azure/student) and link it in README
 7. Link the 1-minute video (YouTube) to README
