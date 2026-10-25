@@ -6,3 +6,4 @@ Here I list some ideas we may explore:
 4. Assign Zonal/Man marking in defensvie structures
 5. Speed up the app
 6. Host the app online (streamlit or Azure/student) and link it in README
+7. Link the 1-minute video (YouTube) to README
