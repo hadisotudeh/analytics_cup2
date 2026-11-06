@@ -28,6 +28,8 @@ PRESSURE_LEVELS = {'no_pressure': 0, 'low_pressure': 1, 'medium_pressure': 2,
 # The situation at the start of the window: the baseline every other measure must beat.
 SITUATION_CATEGORIES = ['defending_phase', 'game_state', 'start_type']
 SITUATION_NUMBERS = ['start_epv', 'start_abs_y']
+# What the attack had at the start of the first possession, for checks that hold these fixed.
+OPTIONS_AND_RUNS = ['n_passing_options_at_start', 'n_passing_options_ahead_at_start', 'n_off_ball_runs']
 CLOSE_METRES = 5
 # SkillCorner names lines from the attacker's view: the first line is the defenders' front line.
 LINE_DEPTH = {'first': 1, 'second_last': 2, 'last': 3}
@@ -54,7 +56,8 @@ def add_situation(windows, events, metadata):
                              ['team_id', 'period', 'frame_start', 'x_start', 'y_start',
                               'possession_epv_for_start', 'game_state', 'start_type',
                               'overall_pressure_start', 'lead_to_shot',
-                              'team_possession_loss_in_phase', 'furthest_line_break', 'pass_outcome']]
+                              'team_possession_loss_in_phase', 'furthest_line_break', 'pass_outcome']
+                             + OPTIONS_AND_RUNS]
     pairs = windows.reset_index().merge(
         possessions.rename(columns={'frame_start': 'possession_start', 'team_id': 'attacking_team_id'}),
         on=['attacking_team_id', 'period'])
@@ -62,8 +65,11 @@ def add_situation(windows, events, metadata):
     pairs['shot'] = is_true(pairs.lead_to_shot)
     # 0 = no completed line-breaking pass, 3 = the last line was broken.
     pairs['depth'] = pairs.furthest_line_break.map(LINE_DEPTH).where(pairs.pass_outcome.eq('successful')).fillna(0)
-    by_window = pairs.sort_values(['index', 'possession_start'], kind='stable').groupby('index')
-    first, last = by_window.first(), by_window.last()
+    pairs = pairs.sort_values(['index', 'possession_start'], kind='stable')
+    by_window = pairs.groupby('index')
+    # Whole rows, not groupby.first(): that fills a missing value from a later possession.
+    first = pairs.drop_duplicates('index').set_index('index')
+    last = pairs.drop_duplicates('index', keep='last').set_index('index')
     # Event coordinates already point in the attacking direction: +x is towards the defended goal.
     windows['start_x'] = first.x_start
     windows['start_abs_y'] = first.y_start.abs()
@@ -71,6 +77,7 @@ def add_situation(windows, events, metadata):
     windows['game_state'] = first.game_state
     windows['start_type'] = first.start_type
     windows['pressure_level'] = first.overall_pressure_start.map(PRESSURE_LEVELS)
+    windows[OPTIONS_AND_RUNS] = first[OPTIONS_AND_RUNS]
     windows['shot'] = by_window.shot.any()
     windows['ball_won_back'] = is_true(last.team_possession_loss_in_phase)
     windows['line_break_depth'] = by_window.depth.max().astype(int)
@@ -99,7 +106,8 @@ def ball_proximity(windows, tracking, ball, metadata, seconds=1, fps=10):
 
 def line_gap_at_start(windows, tracking, lineup, seconds=1, fps=10):
     """Per window: longitudinal gap between the back line and the line in front of it,
-    averaged over the first `seconds`. Line membership is the app's red-line grouping."""
+    averaged over the first `seconds`. Line membership is the app's red-line grouping, without
+    single-player groups: SkillCorner only counts two or more players as a line."""
     gaps = pd.Series(np.nan, index=windows.index)
     for (team, period), rows in windows.groupby(['defending_team', 'period']):
         team_tracking = tracking.loc[tracking.team_name.eq(team) & tracking.period.eq(period)].sort_values('frame')
@@ -107,7 +115,8 @@ def line_gap_at_start(windows, tracking, lineup, seconds=1, fps=10):
         for index, row in rows.iterrows():
             window = team_tracking.iloc[np.searchsorted(frames, row.frame_start):
                                         np.searchsorted(frames, row.frame_end, side='right')]
-            groups = defensive_line_groups(window, lineup, team, row.base_structure)
+            groups = [group for group in defensive_line_groups(window, lineup, team, row.base_structure)
+                      if len(group) >= 2]
             if len(groups) < 2:
                 continue
             start = window.loc[window.frame.lt(row.frame_start + seconds * fps)]

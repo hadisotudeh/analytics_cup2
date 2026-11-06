@@ -18,13 +18,17 @@ class DangerWithinStructureTests(unittest.TestCase):
                           possession_epv_for_start=.02, game_state='drawing', start_type='pass_reception',
                           overall_pressure_start='high_pressure', lead_to_shot=False,
                           team_possession_loss_in_phase=False, furthest_line_break=np.nan,
-                          pass_outcome='successful')
+                          pass_outcome='successful', n_passing_options_at_start=2,
+                          n_passing_options_ahead_at_start=np.nan, n_off_ball_runs=0)
         events = pd.DataFrame([
             dict(possession, frame_start=15, x_start=30., overall_pressure_start='no_pressure',
                  lead_to_shot=True, team_possession_loss_in_phase=True),
             # Broke the last line, but the pass failed: does not count.
-            dict(possession, frame_start=0, furthest_line_break='last', pass_outcome='unsuccessful'),
-            dict(possession, frame_start=8, x_start=20., furthest_line_break='second_last'),
+            dict(possession, frame_start=0, furthest_line_break='last', pass_outcome='unsuccessful',
+                 n_off_ball_runs=3),
+            # A later possession must not fill in what the first one did not record.
+            dict(possession, frame_start=8, x_start=20., furthest_line_break='second_last',
+                 n_passing_options_ahead_at_start=4),
             dict(possession, frame_start=40, lead_to_shot=True),  # after the window
             dict(possession, frame_start=5, team_id=2),          # the defending team
         ])
@@ -34,6 +38,8 @@ class DangerWithinStructureTests(unittest.TestCase):
         self.assertTrue(row.shot)
         self.assertTrue(row.ball_won_back)
         self.assertEqual(row.line_break_depth, 2)
+        self.assertEqual(row.n_off_ball_runs, 3)
+        self.assertTrue(np.isnan(row.n_passing_options_ahead_at_start))
 
     def test_ball_proximity_orients_the_ball_and_stops_at_the_window_end(self):
         # Home defends right to left in period 1, so raw ball x=-2 is x=2 in its own direction.
@@ -66,6 +72,18 @@ class DangerWithinStructureTests(unittest.TestCase):
                                      base_structure='4-4-2')])
         result = line_gap_at_start(windows, pd.DataFrame(rows), lineup)
         self.assertAlmostEqual(result.line_gap_start_m.iloc[0], 10.)
+
+    def test_line_gap_skips_a_single_player_line(self):
+        # 4-1-4-1: back four at x=-30, a lone 6 at x=-25, midfield four at x=-15. SkillCorner counts
+        # only groups of two or more as a line, so the gap runs to the midfield four: 15 m, not 5 m.
+        lineup = pd.DataFrame(dict(player_id=range(10), skillcorner_position='CM'))
+        depth = [-30] * 4 + [-25] + [-15] * 4 + [-5]
+        rows = [dict(team_name='Home', period=1, frame=frame, player_id=player, x=depth[player], y=float(player))
+                for frame in range(10) for player in range(10)]
+        windows = pd.DataFrame([dict(defending_team='Home', period=1, frame_start=0, frame_end=9,
+                                     base_structure='4-1-4-1')])
+        result = line_gap_at_start(windows, pd.DataFrame(rows), lineup)
+        self.assertAlmostEqual(result.line_gap_start_m.iloc[0], 15.)
 
     def test_held_out_predictions_never_see_the_scored_match(self):
         rng = np.random.default_rng(0)
