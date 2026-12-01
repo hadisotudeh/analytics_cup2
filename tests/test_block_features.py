@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from src.block_features import hull_geometry, window_block_features
+from src.block_features import block_features, hull_geometry, window_block_features
 
 
 class BlockFeatureTests(unittest.TestCase):
@@ -45,6 +45,22 @@ class BlockFeatureTests(unittest.TestCase):
         self.assertAlmostEqual(features['middle_line_forward_ms'], 0)
         # Four of ten defenders move exactly with the team's mean movement, six stand still.
         self.assertAlmostEqual(features['directional_consensus'], .4, places=4)
+
+    def test_gap_uses_the_first_second_only_and_skips_a_single_player_line(self):
+        # 4-1-4-1: back four at x=-30, a lone 6 at x=-25, midfield four at x=-20, striker at x=-5.
+        # After the first second the midfield four step up to x=-10. SkillCorner only counts lines of
+        # two or more, so the gap runs from the back four to the midfield four: 10 m at the start.
+        lineup = pd.DataFrame(dict(player_id=range(10), skillcorner_position='CM'))
+
+        def depth(frame, player):
+            base = [-30] * 4 + [-25] + [-20] * 4 + [-5]
+            return base[player] + (10 if 5 <= player <= 8 and frame >= 10 else 0)
+
+        tracking = pd.DataFrame([dict(team_name='Home', period=1, frame=f, player_id=p, x=depth(f, p), y=float(p))
+                                 for f in range(20) for p in range(10)])
+        windows = pd.DataFrame([dict(defending_team='Home', period=1, frame_start=0, frame_end=19,
+                                     base_structure='4-1-4-1')])
+        self.assertAlmostEqual(block_features(windows, tracking, lineup).line_gap_m.iloc[0], 10)
 
     def test_no_features_without_two_lines(self):
         lineup = pd.DataFrame(dict(player_id=range(10), skillcorner_position='CM'))

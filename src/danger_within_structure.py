@@ -19,7 +19,7 @@ from sklearn.preprocessing import OneHotEncoder, SplineTransformer, StandardScal
 from src.all_matches_analysis import build_analysis_windows
 from src.cache import cached_match_result
 from src.data_parser import SkillCorner
-from src.defense_animation import defensive_line_groups
+from src.block_features import block_features
 from src.project import DATA, EXCLUDED_PHASES, ROOT
 from src.streamlit_explorer import file_signature
 
@@ -104,28 +104,6 @@ def ball_proximity(windows, tracking, ball, metadata, seconds=1, fps=10):
     return windows.join(measures)
 
 
-def line_gap_at_start(windows, tracking, lineup, seconds=1, fps=10):
-    """Per window: longitudinal gap between the back line and the line in front of it,
-    averaged over the first `seconds`. Line membership is the app's red-line grouping, without
-    single-player groups: SkillCorner only counts two or more players as a line."""
-    gaps = pd.Series(np.nan, index=windows.index)
-    for (team, period), rows in windows.groupby(['defending_team', 'period']):
-        team_tracking = tracking.loc[tracking.team_name.eq(team) & tracking.period.eq(period)].sort_values('frame')
-        frames = team_tracking.frame.to_numpy()
-        for index, row in rows.iterrows():
-            window = team_tracking.iloc[np.searchsorted(frames, row.frame_start):
-                                        np.searchsorted(frames, row.frame_end, side='right')]
-            groups = [group for group in defensive_line_groups(window, lineup, team, row.base_structure)
-                      if len(group) >= 2]
-            if len(groups) < 2:
-                continue
-            start = window.loc[window.frame.lt(row.frame_start + seconds * fps)]
-            depth = start.pivot_table(index='frame', columns='player_id', values='x')
-            gaps[index] = (depth.reindex(columns=groups[1]).mean(axis=1)
-                           - depth.reindex(columns=groups[0]).mean(axis=1)).abs().mean()
-    return windows.assign(line_gap_start_m=gaps)
-
-
 def parsed_tables(match_id):
     """Parsed tracking tables, shared with the app's cache in .cache/parsed_matches."""
     def parse():
@@ -140,14 +118,14 @@ def parsed_tables(match_id):
 
 
 def match_windows(match_id):
-    """All analysed windows of one match with situation, pressure measures and outcomes."""
+    """All analysed windows of one match with situation, pressure, the block's shape and outcomes."""
     tables = parsed_tables(match_id)
-    metadata = json.loads((DATA / f'{match_id}_meta.json').read_text())
+    metadata = json.loads((DATA / f'{match_id}_meta.json').read_text(encoding='utf-8'))
     windows = build_analysis_windows(match_id, tables['events'], tables['phases'], metadata)
     windows = windows.loc[~windows.defending_phase.isin(EXCLUDED_PHASES) & windows.epv_danger.notna()]
     windows = add_situation(windows, tables['events'], metadata)
     windows = ball_proximity(windows, tables['tracking'], tables['ball'], metadata)
-    return line_gap_at_start(windows, tables['tracking'], tables['lineup'])
+    return block_features(windows, tables['tracking'], tables['lineup'])
 
 
 def rank_normal(values):
@@ -183,13 +161,28 @@ def held_out_predictions(cases, target, categories=(), numbers=(), classify=Fals
     return predictions
 
 
+def fitted_with(cases, target, column, categories=(), numbers=(), classify=False):
+    """The situation model plus `categories`, `numbers` and `column` (unscaled, last), fitted on all
+    cases. Returns the model and the columns it reads."""
+    categories, numbers = SITUATION_CATEGORIES + list(categories), SITUATION_NUMBERS + list(numbers)
+    columns = categories + numbers + ['start_x', column]
+    model = situation_model(categories, numbers, raw=[column], classify=classify)
+    return model.fit(cases[columns], cases[target]), columns
+
+
 def adjusted_effect(cases, target, column, categories=(), numbers=(), classify=False):
     """Coefficient of `column` per unit, adjusted for the situation, `categories` and `numbers`
     (a log odds ratio when `classify`). Pair with match_bootstrap for a confidence interval."""
-    categories, numbers = SITUATION_CATEGORIES + list(categories), SITUATION_NUMBERS + list(numbers)
-    model = situation_model(categories, numbers, raw=[column], classify=classify)
-    model.fit(cases[categories + numbers + ['start_x', column]], cases[target])
+    model, _ = fitted_with(cases, target, column, categories, numbers, classify)
     return float(np.ravel(model[-1].coef_)[-1])
+
+
+def predicted_at(cases, target, column, values, categories=(), numbers=(), classify=False):
+    """Average predicted outcome with `column` set to each of `values` for every window, the rest
+    as observed (a probability when `classify`)."""
+    model, columns = fitted_with(cases, target, column, categories, numbers, classify)
+    predict = (lambda x: model.predict_proba(x)[:, 1]) if classify else model.predict
+    return [float(predict(cases[columns].assign(**{column: value})).mean()) for value in values]
 
 
 def r_squared(actual, predicted):

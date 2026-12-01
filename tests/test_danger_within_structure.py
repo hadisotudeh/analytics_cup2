@@ -5,7 +5,7 @@ import pandas as pd
 from scipy import stats
 
 from src.danger_within_structure import (add_situation, adjusted_effect, ball_proximity, held_out_predictions,
-                                         line_gap_at_start, rank_normal)
+                                         predicted_at, rank_normal)
 
 METADATA = {'home_team': {'id': 1, 'name': 'Home'}, 'away_team': {'id': 2, 'name': 'Away'},
             'home_team_side': ['right_to_left', 'left_to_right']}
@@ -55,36 +55,6 @@ class DangerWithinStructureTests(unittest.TestCase):
         self.assertAlmostEqual(row.nearest_defender_m, (3 + 4) / 2)
         self.assertAlmostEqual(row.defenders_close, (2 + 1) / 2)
 
-    def test_line_gap_uses_the_first_second_only(self):
-        # 4-4-2: back four at x=-30, midfield four at x=-20, front two at x=-10 for the first
-        # second; afterwards the midfield steps up to x=-15. The gap at the start is 10 m.
-        lineup = pd.DataFrame(dict(player_id=range(10), skillcorner_position='CM'))
-
-        def depth(frame, player):
-            line = 0 if player < 4 else 1 if player < 8 else 2
-            stepped_up = 5 if line == 1 and frame >= 10 else 0
-            return [-30, -20, -10][line] + stepped_up
-
-        rows = [dict(team_name='Home', period=1, frame=frame, player_id=player, x=depth(frame, player),
-                     y=float(player))
-                for frame in range(20) for player in range(10)]
-        windows = pd.DataFrame([dict(defending_team='Home', period=1, frame_start=0, frame_end=19,
-                                     base_structure='4-4-2')])
-        result = line_gap_at_start(windows, pd.DataFrame(rows), lineup)
-        self.assertAlmostEqual(result.line_gap_start_m.iloc[0], 10.)
-
-    def test_line_gap_skips_a_single_player_line(self):
-        # 4-1-4-1: back four at x=-30, a lone 6 at x=-25, midfield four at x=-15. SkillCorner counts
-        # only groups of two or more as a line, so the gap runs to the midfield four: 15 m, not 5 m.
-        lineup = pd.DataFrame(dict(player_id=range(10), skillcorner_position='CM'))
-        depth = [-30] * 4 + [-25] + [-15] * 4 + [-5]
-        rows = [dict(team_name='Home', period=1, frame=frame, player_id=player, x=depth[player], y=float(player))
-                for frame in range(10) for player in range(10)]
-        windows = pd.DataFrame([dict(defending_team='Home', period=1, frame_start=0, frame_end=9,
-                                     base_structure='4-1-4-1')])
-        result = line_gap_at_start(windows, pd.DataFrame(rows), lineup)
-        self.assertAlmostEqual(result.line_gap_start_m.iloc[0], 15.)
-
     def test_held_out_predictions_never_see_the_scored_match(self):
         rng = np.random.default_rng(0)
         cases = pd.DataFrame(dict(match_id=np.repeat([1, 2, 3], 40), start_x=rng.uniform(-50, 50, 120),
@@ -107,6 +77,20 @@ class DangerWithinStructureTests(unittest.TestCase):
         cases['gap'] = 10 + cases.start_x / 10 + rng.normal(size=n)
         cases['y'] = .3 * cases.gap + (cases.start_x / 25) ** 2 + 50 * cases.start_epv + rng.normal(size=n)
         self.assertAlmostEqual(adjusted_effect(cases, 'y', 'gap'), .3, delta=.05)
+
+    def test_predicted_at_sets_the_column_for_every_window(self):
+        rng = np.random.default_rng(2)
+        n = 2000
+        cases = pd.DataFrame(dict(match_id=rng.integers(0, 20, n), start_x=rng.uniform(-50, 50, n),
+                                  start_abs_y=rng.uniform(0, 30, n), start_epv=rng.uniform(0, .1, n),
+                                  defending_phase='mid_block', game_state='drawing', start_type='pass_reception',
+                                  gap=rng.uniform(5, 20, n)))
+        cases['y'] = .3 * cases.gap + cases.start_x / 10 + rng.normal(size=n)
+        tight, wide = predicted_at(cases, 'y', 'gap', [9, 14])
+        self.assertAlmostEqual(wide - tight, .3 * 5, delta=.1)
+        cases['through'] = (cases.y > cases.y.median()).astype(int)
+        low, high = predicted_at(cases, 'through', 'gap', [9, 14], classify=True)
+        self.assertTrue(0 < low < high < 1)
 
     def test_rank_normal(self):
         np.testing.assert_allclose(rank_normal(pd.Series([3., 1., 2.])),
