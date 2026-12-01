@@ -1,11 +1,15 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 from scipy import stats
 
 from src.danger_within_structure import (add_situation, adjusted_effect, ball_proximity, held_out_predictions,
-                                         predicted_at, rank_normal)
+                                         lines_on_camera, predicted_at, rank_normal)
 
 METADATA = {'home_team': {'id': 1, 'name': 'Home'}, 'away_team': {'id': 2, 'name': 'Away'},
             'home_team_side': ['right_to_left', 'left_to_right']}
@@ -91,6 +95,25 @@ class DangerWithinStructureTests(unittest.TestCase):
         cases['through'] = (cases.y > cases.y.median()).astype(int)
         low, high = predicted_at(cases, 'through', 'gap', [9, 14], classify=True)
         self.assertTrue(0 < low < high < 1)
+
+    def test_lines_on_camera_needs_every_line_player_in_every_frame(self):
+        lineup = pd.DataFrame(dict(player_id=range(10), skillcorner_position='CM'))
+        x = [-30] * 4 + [-20] * 4 + [-10] * 2
+        tracking = pd.DataFrame([dict(team_name='Home', period=1, frame=f, player_id=p, x=x[p], y=float(p))
+                                 for f in range(30) for p in range(10)])
+        # Back-line player 2 is off camera in frame 3 only; the striker (9) never counts.
+        frames = [dict(frame=f, period=1, player_data=[dict(player_id=p, is_detected=not ((p == 2 and f == 3) or p == 9))
+                                                       for p in range(10)]) for f in range(30)]
+        windows = pd.DataFrame([dict(defending_team='Home', period=1, frame_start=0, frame_end=19, base_structure='4-4-2'),
+                                dict(defending_team='Home', period=1, frame_start=20, frame_end=29, base_structure='4-4-2'),
+                                dict(defending_team='Home', period=1, frame_start=20, frame_end=29, base_structure='unlabeled')])
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / '1_tracking.jsonl').write_text('\n'.join(map(json.dumps, frames)), encoding='utf-8')
+            with patch('src.danger_within_structure.DATA', Path(folder)):
+                result = lines_on_camera(windows, tracking, lineup, match_id=1)
+        self.assertEqual(result.iloc[0], False)
+        self.assertEqual(result.iloc[1], True)
+        self.assertTrue(pd.isna(result.iloc[2]))
 
     def test_rank_normal(self):
         np.testing.assert_allclose(rank_normal(pd.Series([3., 1., 2.])),

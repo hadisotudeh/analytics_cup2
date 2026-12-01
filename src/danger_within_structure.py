@@ -20,6 +20,7 @@ from src.all_matches_analysis import build_analysis_windows
 from src.cache import cached_match_result
 from src.data_parser import SkillCorner
 from src.block_features import block_features
+from src.defense_animation import defensive_line_groups
 from src.project import DATA, EXCLUDED_PHASES, ROOT
 from src.streamlit_explorer import file_signature
 
@@ -117,6 +118,29 @@ def parsed_tables(match_id):
                                (ROOT / 'src/data_parser.py').stat().st_mtime_ns, parse)
 
 
+def lines_on_camera(windows, tracking, lineup, match_id, fps=10):
+    """Per window: was every back-line and midfield-line player detected by the broadcast camera in
+    every frame of the first second? Undetected players have extrapolated positions."""
+    needed = {(int(w.period), f) for w in windows.itertuples()
+              for f in range(int(w.frame_start), int(min(w.frame_start + fps - 1, w.frame_end)) + 1)}
+    detected = {}
+    with (DATA / f'{match_id}_tracking.jsonl').open(encoding='utf-8') as source:
+        for line in source:
+            row = json.loads(line)
+            if row.get('period') and (int(row['period']), row['frame']) in needed:
+                detected.update({(row['frame'], p['player_id']): bool(p.get('is_detected')) for p in row['player_data']})
+    on_camera = pd.Series(np.nan, index=windows.index, dtype=object)
+    for index, w in windows.iterrows():
+        end = min(w.frame_start + fps - 1, w.frame_end)
+        first = tracking.loc[tracking.period.eq(w.period) & tracking.frame.between(w.frame_start, end)
+                             & tracking.team_name.eq(w.defending_team)]
+        groups = [g for g in defensive_line_groups(first, lineup, w.defending_team, w.base_structure) if len(g) >= 2]
+        if len(groups) >= 2:
+            on_camera[index] = all(detected.get((f, p), False) for f in range(int(w.frame_start), int(end) + 1)
+                                   for p in groups[0] + groups[1])
+    return on_camera
+
+
 def match_windows(match_id):
     """All analysed windows of one match with situation, pressure, the block's shape and outcomes."""
     tables = parsed_tables(match_id)
@@ -125,7 +149,13 @@ def match_windows(match_id):
     windows = windows.loc[~windows.defending_phase.isin(EXCLUDED_PHASES) & windows.epv_danger.notna()]
     windows = add_situation(windows, tables['events'], metadata)
     windows = ball_proximity(windows, tables['tracking'], tables['ball'], metadata)
-    return block_features(windows, tables['tracking'], tables['lineup'])
+    windows = block_features(windows, tables['tracking'], tables['lineup'])
+    # Robustness: the same gap at the moment of reception and over the first half second.
+    for column, seconds in [('gap_at_reception_m', .1), ('gap_half_second_m', .5)]:
+        windows[column] = block_features(windows[['defending_team', 'period', 'frame_start', 'frame_end', 'base_structure']],
+                                         tables['tracking'], tables['lineup'], seconds=seconds).line_gap_m
+    windows['lines_on_camera'] = lines_on_camera(windows, tables['tracking'], tables['lineup'], match_id)
+    return windows
 
 
 def rank_normal(values):
@@ -144,7 +174,8 @@ def situation_model(categories, numbers, raw=(), classify=False):
             ('start_x', make_pipeline(SimpleImputer(strategy='median'),
                                       SplineTransformer(n_knots=5, include_bias=False)), ['start_x']),
             ('raw', SimpleImputer(strategy='median'), list(raw))]),
-        LogisticRegression(C=np.inf, max_iter=5000) if classify else LinearRegression())
+        # Newton steps: lbfgs stopped short of the maximum likelihood on the unscaled raw column.
+        LogisticRegression(C=np.inf, solver='newton-cholesky', max_iter=1000) if classify else LinearRegression())
 
 
 def held_out_predictions(cases, target, categories=(), numbers=(), classify=False):
