@@ -178,18 +178,22 @@ def situation_model(categories, numbers, raw=(), classify=False):
         LogisticRegression(C=np.inf, solver='newton-cholesky', max_iter=1000) if classify else LinearRegression())
 
 
-def held_out_predictions(cases, target, categories=(), numbers=(), classify=False):
-    """Predict each match from a model fitted on all other matches (situation always included)."""
-    categories, numbers = SITUATION_CATEGORIES + list(categories), SITUATION_NUMBERS + list(numbers)
-    columns = categories + numbers + ['start_x']
+def leave_one_match_out(cases, target, columns, make_model, classify=False):
+    """Predict each match from a fresh `make_model()` fitted on all other matches."""
     predictions = pd.Series(np.nan, index=cases.index)
     for match_id in cases.match_id.unique():
-        model = situation_model(categories, numbers, classify=classify)
         train, test = cases.match_id.ne(match_id), cases.match_id.eq(match_id)
-        model.fit(cases.loc[train, columns], cases.loc[train, target])
+        model = make_model().fit(cases.loc[train, columns], cases.loc[train, target])
         predictions[test] = (model.predict_proba(cases.loc[test, columns])[:, 1] if classify
                              else model.predict(cases.loc[test, columns]))
     return predictions
+
+
+def held_out_predictions(cases, target, categories=(), numbers=(), classify=False):
+    """Predict each match from a model fitted on all other matches (situation always included)."""
+    categories, numbers = SITUATION_CATEGORIES + list(categories), SITUATION_NUMBERS + list(numbers)
+    return leave_one_match_out(cases, target, categories + numbers + ['start_x'],
+                               lambda: situation_model(categories, numbers, classify=classify), classify)
 
 
 def fitted_with(cases, target, column, categories=(), numbers=(), classify=False):
