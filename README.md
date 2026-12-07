@@ -53,15 +53,17 @@ Because two windows labelled 4-4-2 can have different spatial characteristics, t
 
 **Overall**
 
-This page summarizes both defending teams across all 20 matches, independently of Team-page selections. It shows defensive structure frequencies and their relationship with EPV.
+This page covers all 20 matches.
 
-![Defensive structure frequency across all matches](figs/overall_frequency.jpg)
-
-*Figure 2. Defensive structure frequency across all 20 matches, split into active (pressing recorded) and passive (no pressing recorded) defensive windows.*
-
-The most common out-of-possession structure was the 4-4-2, as expected, given its reputation for being easy for players to implement and its traditional status in football [[2]](#ref-2). The next most frequent structures were the 4-2-4, 5-4-1, and 4-2-3-1.
+The most common structure was the 4-4-2, as expected [[2]](#ref-2). The next most frequent structures were the 4-2-4, 5-4-1, and 4-2-3-1 (Figure 2).
 
 We use structure association **η²** to quantify the proportion of EPV variance explained by differences between structure groups. Surprisingly, the observed association is small (see [figs/overall_distribution](figs/overall_distribution.jpg)), indicating that structure groups explain little of the variation in EPV. This contrasts with coaching theories on formation matchups [[7]](#ref-7), such as those presented by Marcelo Bielsa [[8]](#ref-8), and highlights the need for further research using larger datasets.
+
+**What decides it, then?** Passes through the line in front of the back line occur in 13% of windows but carry 53% of the EPV conceded. What lets them through is the gap between the back line and the next line, measured just before the pass. With ball position, phase, score, pressure, passing options and runs held fixed, a wider gap means being played through more often and conceding more EPV, most clearly in back-four structures and a high block. Pressing tends to open the gap. Details: `danger_within_structure.ipynb`.
+
+![Tight versus open gap per defensive structure](figs/gap_by_structure.png)
+
+*Figure 2. Predicted chance of being played through (a completed pass through the second-last or last line) and EPV conceded (the attacking team's EPV Danger) per 100 moments, at a 9 m or 14 m gap. Blue: a clear difference (95% interval from resampling matches above zero).*
 
 ### Conclusion
 
