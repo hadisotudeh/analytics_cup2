@@ -2,14 +2,15 @@
 
 Positions are averaged over the first second of the window (capped at its end, so before the pass).
 Movement is the displacement over the second before the possession starts. Lines are the app's
-red-line grouping, computed on that first second only and without single-player groups, because
-SkillCorner only counts two or more players as a line.
+red-line grouping (src/defensive_lines.py), computed on that first second only and without
+single-player lines, because SkillCorner only counts two or more players as a line.
 """
 import numpy as np
 import pandas as pd
 from scipy.spatial import ConvexHull, Delaunay
 
-from src.defense_animation import defensive_line_groups
+from src.defense_animation import average_defender_positions
+from src.defensive_lines import line_groups
 
 
 def hull_geometry(points):
@@ -64,10 +65,15 @@ def movement_features(earlier, groups, fps):
                 directional_consensus=cosines.mean())
 
 
+def window_lines(rows, lineup, team, formation):
+    """The defending team's lines of two or more players, from their mean depth over `rows`."""
+    return line_groups(average_defender_positions(rows, lineup, team).x, formation)
+
+
 def window_block_features(start, before, lineup, team, formation, fps):
     """Features for one window from its first-second rows and the rows of the second before it."""
     defenders = start.loc[start.team_name.eq(team)]
-    groups = [g for g in defensive_line_groups(defenders, lineup, team, formation) if len(g) >= 2]
+    groups = window_lines(defenders, lineup, team, formation)
     if len(groups) < 2:
         return {}
     positions = defenders.groupby('player_id')[['x', 'y']].mean()

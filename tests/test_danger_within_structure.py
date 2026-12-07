@@ -9,7 +9,7 @@ import pandas as pd
 from scipy import stats
 
 from src.danger_within_structure import (add_situation, adjusted_effect, ball_proximity, held_out_predictions,
-                                         lines_on_camera, predicted_at, rank_normal)
+                                         lines_on_camera, predicted_at, rank_normal, tracked_through)
 
 METADATA = {'home_team': {'id': 1, 'name': 'Home'}, 'away_team': {'id': 2, 'name': 'Away'},
             'home_team_side': ['right_to_left', 'left_to_right']}
@@ -113,6 +113,31 @@ class DangerWithinStructureTests(unittest.TestCase):
                 result = lines_on_camera(windows, tracking, lineup, match_id=1)
         self.assertEqual(result.iloc[0], False)
         self.assertEqual(result.iloc[1], True)
+        self.assertTrue(pd.isna(result.iloc[2]))
+
+    def test_tracked_through_needs_a_completed_pass_past_the_midfield_line(self):
+        lineup = pd.DataFrame(dict(player_id=range(10), skillcorner_position='CM'))
+        x = [-30] * 4 + [-20] * 4 + [-10] * 2
+        tracking = pd.DataFrame([dict(team_name='Home', period=1, frame=f, player_id=p, x=x[p], y=float(p))
+                                 for f in range(30) for p in range(10)])
+        # Event x points the attacking way: 15 is -15 for the defenders, in front of their midfield
+        # line at -20; 25 is -25, behind it.
+        def possession(team, start, x_end, received, outcome='successful'):
+            return dict(event_type='player_possession', team_id=team, period=1, frame_start=start, frame_end=start + 3,
+                        x_end=x_end, player_targeted_x_reception=received, pass_outcome=outcome)
+        events = pd.DataFrame([possession(2, 5, 15, 25),            # window 1: through the midfield line
+                               possession(2, 21, 5, 15),            # window 2: stays in front of it
+                               possession(2, 23, 15, 25, 'unsuccessful'),
+                               possession(1, 25, 15, 25)])          # the defending team's own pass
+        windows = pd.DataFrame([dict(defending_team='Home', attacking_team_id=2, period=1, frame_start=0, frame_end=19,
+                                     base_structure='4-4-2'),
+                                dict(defending_team='Home', attacking_team_id=2, period=1, frame_start=20, frame_end=29,
+                                     base_structure='4-4-2'),
+                                dict(defending_team='Home', attacking_team_id=2, period=1, frame_start=0, frame_end=19,
+                                     base_structure='unlabeled')])
+        result = tracked_through(windows, tracking, lineup, events)
+        self.assertEqual(result.iloc[0], True)
+        self.assertEqual(result.iloc[1], False)
         self.assertTrue(pd.isna(result.iloc[2]))
 
     def test_rank_normal(self):

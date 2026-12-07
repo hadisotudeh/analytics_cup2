@@ -19,8 +19,8 @@ from sklearn.preprocessing import OneHotEncoder, SplineTransformer, StandardScal
 from src.all_matches_analysis import build_analysis_windows
 from src.cache import cached_match_result
 from src.data_parser import SkillCorner
-from src.block_features import block_features
-from src.defense_animation import defensive_line_groups
+from src.block_features import block_features, window_lines
+from src.defensive_lines import played_through
 from src.project import DATA, EXCLUDED_PHASES, ROOT
 from src.streamlit_explorer import file_signature
 
@@ -134,11 +134,33 @@ def lines_on_camera(windows, tracking, lineup, match_id, fps=10):
         end = min(w.frame_start + fps - 1, w.frame_end)
         first = tracking.loc[tracking.period.eq(w.period) & tracking.frame.between(w.frame_start, end)
                              & tracking.team_name.eq(w.defending_team)]
-        groups = [g for g in defensive_line_groups(first, lineup, w.defending_team, w.base_structure) if len(g) >= 2]
+        groups = window_lines(first, lineup, w.defending_team, w.base_structure)
         if len(groups) >= 2:
             on_camera[index] = all(detected.get((f, p), False) for f in range(int(w.frame_start), int(end) + 1)
                                    for p in groups[0] + groups[1])
     return on_camera
+
+
+def tracked_through(windows, tracking, lineup, events, fps=10):
+    """Per window: did a completed pass go from in front of the defence's midfield line to behind it?
+    The midfield line is the next line of two or more in front of the back line (as for the gap),
+    taken where its players stand at the moment of the pass. Missing without two lines."""
+    passes = events.loc[events.event_type.eq('player_possession') & events.pass_outcome.eq('successful'),
+                        ['team_id', 'period', 'frame_start', 'frame_end', 'x_end', 'player_targeted_x_reception']]
+    through = pd.Series(np.nan, index=windows.index, dtype=object)
+    for index, w in windows.iterrows():
+        period = tracking.loc[tracking.period.eq(w.period)]
+        groups = window_lines(period.loc[period.frame.between(w.frame_start, min(w.frame_start + fps - 1, w.frame_end))],
+                              lineup, w.defending_team, w.base_structure)
+        if len(groups) < 2:
+            continue
+        mine = passes.loc[passes.team_id.eq(w.attacking_team_id) & passes.period.eq(w.period)
+                          & passes.frame_start.between(w.frame_start, w.frame_end)]
+        midfield = period.loc[period.frame.isin(mine.frame_end) & period.player_id.isin(groups[1])].groupby('frame').x.mean()
+        # Event coordinates point the attacking way; the defending team's x points the other way.
+        through[index] = bool(played_through(-mine.x_end, -mine.player_targeted_x_reception,
+                                             mine.frame_end.map(midfield)).any())
+    return through
 
 
 def match_windows(match_id):
@@ -155,6 +177,7 @@ def match_windows(match_id):
         windows[column] = block_features(windows[['defending_team', 'period', 'frame_start', 'frame_end', 'base_structure']],
                                          tables['tracking'], tables['lineup'], seconds=seconds).line_gap_m
     windows['lines_on_camera'] = lines_on_camera(windows, tables['tracking'], tables['lineup'], match_id)
+    windows['tracked_through'] = tracked_through(windows, tables['tracking'], tables['lineup'], tables['events'])
     return windows
 
 
