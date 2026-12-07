@@ -1,9 +1,11 @@
 import unittest
+import warnings
 
 import numpy as np
 import pandas as pd
+from sklearn.exceptions import ConvergenceWarning
 
-from src.gap_risk import accumulated_local_effect, held_out_risk
+from src.gap_risk import accumulated_local_effect, held_out_risk, network_model
 
 
 class GapRiskTests(unittest.TestCase):
@@ -18,6 +20,18 @@ class GapRiskTests(unittest.TestCase):
         cases.loc[cases.match_id.eq(1), 'through'] = 1 - cases.loc[cases.match_id.eq(1), 'through']
         after = held_out_risk(cases, 'through', ['shape'], ['gap', 'second_gap'])
         pd.testing.assert_series_equal(before[cases.match_id.eq(1)], after[cases.match_id.eq(1)])
+
+    def test_network_takes_unseen_categories_missing_numbers_and_changed_settings(self):
+        rng = np.random.default_rng(0)
+        cases = pd.DataFrame(dict(shape=rng.choice(['4-4-2', '5-3-2'], 300), gap=rng.uniform(5, 20, 300)))
+        cases.loc[::9, 'gap'] = np.nan
+        through = (rng.uniform(size=300) < cases.gap.fillna(10) / 25).astype(int)
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', ConvergenceWarning)  # 30 rounds is too few to converge, on purpose
+            model = network_model(['shape'], ['gap'], early_stopping=False, max_iter=30).fit(cases, through)
+        self.assertFalse(model[-1].early_stopping)
+        unseen = pd.DataFrame(dict(shape=['3-5-2', '4-4-2'], gap=[np.nan, 12.]))
+        self.assertTrue(np.isfinite(model.predict_proba(unseen)).all())
 
     def test_accumulated_local_effect_recovers_a_known_slope_and_the_average(self):
         rng = np.random.default_rng(0)

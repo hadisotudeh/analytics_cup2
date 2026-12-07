@@ -1,20 +1,24 @@
-"""Gradient-boosted trees that predict whether a defence gets played through, and the shape of the
-gap's effect inside them.
+"""Gradient-boosted trees and a small neural network that predict whether a defence gets played
+through, and the shape of the gap's effect inside a fitted model.
 
-The trees get every input at once and may find curves and interactions the logistic models of
+Both get every input at once and may find curves and interactions the logistic models of
 src/danger_within_structure.py cannot. Their settings are fixed, not tuned, so a held-out score is
 not flattered by a search over settings.
 """
 import numpy as np
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.impute import SimpleImputer
+from sklearn.neural_network import MLPClassifier
 from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import OrdinalEncoder
+from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder, StandardScaler
 
 from src.danger_within_structure import leave_one_match_out
 
 TREE_SETTINGS = dict(learning_rate=.05, max_iter=200, max_depth=3, min_samples_leaf=50,
                      l2_regularization=1., early_stopping=False, random_state=0)
+NETWORK_SETTINGS = dict(hidden_layer_sizes=(32, 16), alpha=1e-3, early_stopping=True, validation_fraction=.1,
+                        max_iter=500, random_state=0)
 
 
 def risk_model(categories, numbers):
@@ -27,10 +31,19 @@ def risk_model(categories, numbers):
         HistGradientBoostingClassifier(categorical_features=list(range(len(categories))), **TREE_SETTINGS))
 
 
-def held_out_risk(cases, target, categories, numbers):
-    """Chance of `target` for each window from trees fitted on all other matches."""
+def network_model(categories, numbers, **changes):
+    """A small neural network on one-hot categories and standardised numbers (missing ones get the
+    median); `changes` replace some of NETWORK_SETTINGS."""
+    return make_pipeline(
+        ColumnTransformer([('categories', OneHotEncoder(handle_unknown='ignore'), list(categories)),
+                           ('numbers', make_pipeline(SimpleImputer(strategy='median'), StandardScaler()), list(numbers))]),
+        MLPClassifier(**NETWORK_SETTINGS | changes))
+
+
+def held_out_risk(cases, target, categories, numbers, model=risk_model):
+    """Chance of `target` for each window from a `model` (trees by default) fitted on all other matches."""
     return leave_one_match_out(cases, target, list(categories) + list(numbers),
-                               lambda: risk_model(categories, numbers), classify=True)
+                               lambda: model(categories, numbers), classify=True)
 
 
 def accumulated_local_effect(predict, data, column, edges):
