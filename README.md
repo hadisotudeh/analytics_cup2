@@ -59,7 +59,7 @@ The most common structure was the 4-4-2, as expected [[2]](#ref-2). The next mos
 
 We use structure association **η²** to quantify the proportion of EPV variance explained by differences between structure groups. Surprisingly, the observed association is small (see [figs/overall_distribution](figs/overall_distribution.jpg)), indicating that structure groups explain little of the variation in EPV. This contrasts with coaching theories on formation matchups [[7]](#ref-7), such as those presented by Marcelo Bielsa [[8]](#ref-8), and highlights the need for further research using larger datasets.
 
-**What decides it, then?** Passes through the line in front of the back line occur in 13% of windows but carry 53% of the EPV conceded. What lets them through is the gap between the back line and the next line, measured just before the pass. With ball position, phase, score, pressure, passing options and runs held fixed, a wider gap means being played through more often and conceding more EPV, most clearly in back-four structures and a high block. Pressing tends to open the gap. Details: `danger_within_structure.ipynb`.
+**What decides it, then?** Passes through the line in front of the back line occur in 13% of windows but carry 53% of the EPV conceded. What lets them through is the gap between the back line and the next line, measured just before the pass. With ball position, phase, score, pressure, passing options and runs held fixed, a wider gap means being played through more often and conceding more EPV, most clearly in back-four structures and a high block. Pressing tends to open the gap, see [danger_within_structure.ipynb](danger_within_structure.ipynb).
 
 ![Tight versus open gap per defensive structure](figs/gap_by_structure.png)
 
