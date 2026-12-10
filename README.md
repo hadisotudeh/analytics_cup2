@@ -88,7 +88,7 @@ For example, Tottenham's famous high line under Postecoglou against Chelsea on N
    ```
 3. **Set up the environment**
 
-   From the root, run:
+   From the project root, run:
 
    ```bash
    pipenv install
