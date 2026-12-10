@@ -52,9 +52,9 @@ We use structure association **η²** to quantify the proportion of EPV variance
 
 **What decides it, then?** Passes through the line in front of the back line occur in 13% of windows but carry 53% of the EPV conceded. What lets them through is the gap between the back line and the next line, measured just before the pass. With ball position, phase, score, pressure, passing options and runs held fixed, a wider gap means being played through more often and conceding more EPV, most clearly in back-four structures and a high block. Pressing tends to open the gap, see [danger_within_structure.ipynb](danger_within_structure.ipynb).
 
-![Tight versus open gap per defensive structure](figs/gap_by_structure.png)
+![Played through and EPV conceded by gap size](figs/gap_effect.png)
 
-*Figure 2. Predicted chance of being played through (a completed pass through the second-last or last line) and EPV conceded (the attacking team's EPV Danger) per 100 moments, at a 9 m or 14 m gap. Blue: a clear difference (95% interval from resampling matches above zero).*
+*Figure 2. Chance of being played through (a completed pass through the second-last or last line) and EPV conceded per 100 moments as the gap grows, with the situation, structure, pressure, passing options and runs held fixed. Band: 95% interval from resampling matches.*
 
 The results shown in Figure 2 also aligns with the coaching principle of staying compact:
 
