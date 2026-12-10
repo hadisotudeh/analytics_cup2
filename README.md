@@ -56,7 +56,7 @@ We use structure association **η²** to quantify the proportion of EPV variance
 
 *Figure 2. Chance of being played through (a completed pass through the second-last or last line) and EPV conceded per 100 moments as the gap grows, with the situation, structure, pressure, passing options and runs held fixed. Band: 95% interval from resampling matches.*
 
-The results shown in Figure 2 also aligns with the coaching principle of staying compact:
+The results shown in Figure 2 also align with the coaching principle of staying compact:
 
 > “Nowadays you look to the good teams and all the good teams defend compact. Higher block or lower block, the lower block is more defensive, the higher block more offensive, more aggressive, but always in the block”
 >
