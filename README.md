@@ -1,4 +1,4 @@
-# SkillCorner X PySport Analytics Cup 2.0
+# Mind the Gap
 
 This repository contains [Hadi Sotudeh](https://www.linkedin.com/in/hadisotudeh) and [Mats van Eijk](https://www.linkedin.com/in/matsvaneijk)'s submission for the SkillCorner X PySport Analytics Cup 2.0. It explores how SkillCorner tracking and Dynamic Event data can help us understand defensive positioning in football.
 
