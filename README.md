@@ -60,7 +60,7 @@ The results shown in Figure 2 also align with the coaching principle of staying 
 
 > “Nowadays you look to the good teams and all the good teams defend compact. Higher block or lower block, the lower block is more defensive, the higher block more offensive, more aggressive, but always in the block”
 >
-> — José Mourinho [[11]](#ref-11)
+> — José Mourinho [[9]](#ref-9)
 
 ### Conclusion
 
@@ -68,13 +68,13 @@ To our knowledge, this is the first public work using SkillCorner's defensive st
 
 > “For every game, I might spend 12 hours just on the video.”
 >
-> — Unai Emery [[9]](#ref-9)
+> — Unai Emery [[10]](#ref-10)
 
 ### Limitations
 
 The sample covers only 20 matches, which limits how broadly the findings can be generalized. In addition, template-based labels can't capture unusual defensive arrangements:
 
-For example, Tottenham's famous high line under Postecoglou against Chelsea on November 6, 2023, illustrates a shape difficult to report using conventional templates [[10]](#ref-10).
+For example, Tottenham's famous high line under Postecoglou against Chelsea on November 6, 2023, illustrates a shape difficult to report using conventional templates [[11]](#ref-11).
 
 ## How to Run the Code
 
@@ -109,6 +109,6 @@ For example, Tottenham's famous high line under Postecoglou against Chelsea on N
 6. <a id="ref-6"></a>SkillCorner. (2025). [Dynamic Events CSV Specifications](<https://26560301.fs1.hubspotusercontent-eu1.net/hubfs/26560301/Guides/Dynamic%20Events/20250216%20-%20Dynamic%20Events%20CSV%20Specifications.pdf>). p. 12. Accessed October 24, 2026.
 7. <a id="ref-7"></a>The Athletic FC. (2026). [Why Manchester United&#39;s tactics are outdated](https://www.youtube.com/watch?v=75pRcPIZyuU). YouTube. Video. Accessed November 1, 2026.
 8. <a id="ref-8"></a>Bielsa, Marcelo (speaker). (2025). [Discussion of formation matchups](https://www.youtube.com/watch?v=iOBmhJyKlq0). YouTube. Video. Accessed October 24, 2026.
-9. <a id="ref-9"></a>Walker, Joseph. (2016). [What makes new Paris coach Unai Emery special?](https://www.uefa.com/uefachampionsleague/news/0250-0c511212f0bb-b5ed2469a8c1-1000--what-makes-new-paris-coach-unai-emery-special). UEFA. Accessed October 24, 2026.
-10. <a id="ref-10"></a>Muller, John. (2023). [Tottenham’s high line was mad, misguided — and so much fun](https://www.nytimes.com/athletic/5039030/2023/11/07/tottenham-high-line-ange-postecoglou/). The Athletic. Accessed October 24, 2026.
-11. <a id="ref-11"></a>Sky Sports Premier League. [Gary Neville and Jamie Carragher have HEATED disagreement over tactical set-up! | Super Sunday](https://www.youtube.com/watch?v=9MPTg0Q5tfQ). YouTube. Accessed December 10, 2026.
+9. <a id="ref-9"></a>Sky Sports Premier League. [Gary Neville and Jamie Carragher have HEATED disagreement over tactical set-up! | Super Sunday](https://www.youtube.com/watch?v=9MPTg0Q5tfQ). YouTube. Accessed December 10, 2026.
+10. <a id="ref-10"></a>Walker, Joseph. (2016). [What makes new Paris coach Unai Emery special?](https://www.uefa.com/uefachampionsleague/news/0250-0c511212f0bb-b5ed2469a8c1-1000--what-makes-new-paris-coach-unai-emery-special). UEFA. Accessed October 24, 2026.
+11. <a id="ref-11"></a>Muller, John. (2023). [Tottenham’s high line was mad, misguided — and so much fun](https://www.nytimes.com/athletic/5039030/2023/11/07/tottenham-high-line-ange-postecoglou/). The Athletic. Accessed October 24, 2026.
