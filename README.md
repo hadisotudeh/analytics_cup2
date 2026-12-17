@@ -1,4 +1,4 @@
-# SkillCorner X PySport Analytics Cup 2.0
+# Mind the Gap
 
 This repository contains [Hadi Sotudeh](https://www.linkedin.com/in/hadisotudeh) and [Mats van Eijk](https://www.linkedin.com/in/matsvaneijk)'s submission for the SkillCorner X PySport Analytics Cup 2.0. It explores how SkillCorner tracking and Dynamic Event data can be used to analyze defensive positioning in football. We introduce the **Defensive Structure Explorer (DSE)** and present our key findings:
 
@@ -52,9 +52,9 @@ We use structure association **η²** to quantify the proportion of EPV variance
 
 **What decides it, then?** Passes through the line in front of the back line occur in 13% of windows but carry 53% of the EPV conceded. What lets them through is the gap between the back line and the next line, measured just before the pass. With ball position, phase, score, pressure, passing options and runs held fixed, a wider gap means being played through more often and conceding more EPV, most clearly in back-four structures and a high block. Pressing tends to open the gap, see [danger_within_structure.ipynb](danger_within_structure.ipynb).
 
-![Played through and EPV conceded by gap size](figs/gap_effect.png)
+![Played through and EPV conceded by gap size, relative to a 9 m gap](figs/gap_effect.png)
 
-*Figure 2. Chance of being played through (a completed pass through the second-last or last line) and EPV conceded per 100 moments as the gap grows, with the situation, structure, pressure, passing options and runs held fixed. Band: 95% interval from resampling matches.*
+*Figure 2. Being played through (a completed pass through the second-last or last line) and EPV conceded as the gap grows, relative to a 9 m gap, with situation, structure, pressure, passing options and runs held fixed. At 14 m: played through 11% → 17%, EPV more than doubles. Bands: 95% intervals from resampling matches.*
 
 The results shown in Figure 2 also align with the coaching principle of staying compact:
 
