@@ -1,6 +1,6 @@
 # Mind the Gap
 
-This repository contains [Hadi Sotudeh](https://www.linkedin.com/in/hadisotudeh) and [Mats van Eijk](https://www.linkedin.com/in/matsvaneijk)'s submission for the SkillCorner X PySport Analytics Cup 2.0. It explores how SkillCorner tracking and Dynamic Event data can be used to analyze defensive positioning in football. We introduce the **Defensive Structure Explorer (DSE)** and present our key findings:
+This repository contains [Hadi Sotudeh](https://www.linkedin.com/in/hadisotudeh) and [Mats van Eijk](https://www.linkedin.com/in/matsvaneijk)'s submission for the SkillCorner X PySport Analytics Cup 2.0. It explores how SkillCorner tracking and Dynamic Event data can be used to analyze defensive positioning in football. We introduce the **Defensive Structure Explorer (DSE)** and present our key findings. For a demo, watch our [3-minute YouTube video](https://youtu.be/m93Fhiy5Ugo).
 
 ## Defensive Structure Explorer (DSE)
 
